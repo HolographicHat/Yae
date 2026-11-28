@@ -12,7 +12,7 @@ internal static class BinaryReaderExtensions {
     public static byte[] ReadBytes(this BinaryReader reader) {
         try {
             var length = reader.ReadInt32();
-            if (length is < 0 or > 114514 * 2) {
+            if (length is < 0 or > 512 * 1024) {
                 throw new ArgumentException(nameof(length));
             }
             return reader.ReadBytes(length);
