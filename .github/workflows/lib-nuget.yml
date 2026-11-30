@@ -15,6 +15,7 @@ on:
 
 jobs:
   publish:
+    if: ${{ inputs.confirm_version }}
     runs-on: windows-latest
     defaults:
       run:
@@ -23,7 +24,7 @@ jobs:
     - uses: actions/checkout@v4
     - uses: actions/setup-dotnet@v4
       with:
-        dotnet-version: 9.0.x
+        dotnet-version: 11.0.x
     - name: Build native library
       run: dotnet publish
     - name: Publish to NuGet

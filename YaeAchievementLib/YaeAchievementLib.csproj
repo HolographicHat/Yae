@@ -6,7 +6,7 @@
         <RootNamespace>Yae</RootNamespace>
         <ImplicitUsings>enable</ImplicitUsings>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-        <TargetFramework>net9.0-windows</TargetFramework>
+        <TargetFramework>net11.0-windows</TargetFramework>
     </PropertyGroup>
 
     <PropertyGroup>
@@ -19,7 +19,7 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.183">
+        <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.371">
             <PrivateAssets>all</PrivateAssets>
         </PackageReference>
     </ItemGroup>
