@@ -20,9 +20,8 @@
 3. [Seelie.me](https://seelie.me/achievements)
 4. フォームファイル `.csv`
 5. [尋空](https://github.com/xunkong/xunkong)
-6. [原魔ツールボックス](https://apps.apple.com/app/id1663989619)
-7. [TeyvatGuide](https://github.com/BTMuli/TeyvatGuide)
-8. [UIAF](https://uigf.org/standards/UIAF.html) JSONファイル
+6. [TeyvatGuide](https://github.com/BTMuli/TeyvatGuide)
+7. [UIAF](https://uigf.org/standards/UIAF.html) JSONファイル
 
 ## 使用説明書:
 → [Tutorial_JP.md](Tutorial_JP.md)

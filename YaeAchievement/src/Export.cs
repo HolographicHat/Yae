@@ -25,7 +25,6 @@ public static class Export {
             { App.ExportTargetSeelie, ToSeelie },
             { App.ExportTargetCsv, ToCSV },
             { App.ExportTargetXunkong, ToXunkong },
-            // { App.ExportTargetWxApp1, ToWxApp1 },
             { App.ExportTargetTeyvatGuide, ToTeyvatGuide },
             { App.ExportTargetUIAFJson, ToUIAFJson },
             // { "", ToRawJson }
@@ -60,17 +59,6 @@ public static class Export {
         {
             AnsiConsole.WriteLine(App.ExportToCocogoatSuccess);
         }
-    }
-
-    private static void ToWxApp1(AchievementAllDataNotify data) {
-        var id = Guid.NewGuid().ToString("N").Substring(20, 8);
-        var result = WxApp1Serializer.Serialize(data, id);
-        using var request = new HttpRequestMessage();
-        request.Method = HttpMethod.Post;
-        request.RequestUri = new Uri("https://api.qyinter.com/achievementRedis");
-        request.Content = new StringContent(result, Encoding.UTF8, "application/json");
-        using var response = Utils.CHttpClient.Send(request);
-        AnsiConsole.WriteLine(App.ExportToWxApp1Success, id);
     }
 
     private static void ToHuTao(AchievementAllDataNotify data) {
@@ -207,27 +195,6 @@ public static class Export {
             return false;
         }
     }
-}
-
-public sealed class WxApp1Root {
-
-    public string Key { get; init; } = null!;
-
-    public UIAFRoot Data { get; init; } = null!;
-
-}
-
-[JsonSerializable(typeof(WxApp1Root))]
-[JsonSourceGenerationOptions(
-    GenerationMode = JsonSourceGenerationMode.Serialization,
-    PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower
-)]
-public sealed partial class WxApp1Serializer : JsonSerializerContext {
-
-    public static string Serialize(AchievementAllDataNotify ntf, string key) => JsonSerializer.Serialize(new WxApp1Root {
-        Key = key,
-        Data = Outputs.UIAFRoot.FromNotify(ntf)
-    }, Default.WxApp1Root);
 }
 
 public sealed record CocogoatResponse(string Key);
