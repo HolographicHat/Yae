@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 
 // ReSharper disable MemberCanBePrivate.Global
@@ -85,7 +86,7 @@ internal static class Log {
 
     [Conditional("EnableLogging")]
     public static void WriteLog(string message, string tag, LogLevel level) {
-        var time = DateTimeOffset.Now.ToString("HH:mm:ss.fff");
+        var time = DateTimeOffset.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
         if (_consoleWriter != null) {
             var color = level switch {
                 LogLevel.Error or LogLevel.Fatal => "244;67;54",

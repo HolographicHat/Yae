@@ -38,7 +38,7 @@ internal sealed unsafe class GameProcess {
                 { "workdir", wd },
                 { "file_exists", File.Exists(path) },
             };
-            throw new ApplicationException($"CreateProcess fail: {Marshal.GetLastPInvokeErrorMessage()}") {
+            throw new InvalidOperationException($"CreateProcess fail: {Marshal.GetLastPInvokeErrorMessage()}") {
                 Data = {
                     { "sentry:context:Arguments", argumentData }
                 }

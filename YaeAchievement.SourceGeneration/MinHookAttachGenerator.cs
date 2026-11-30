@@ -1,16 +1,26 @@
-﻿using Microsoft.CodeAnalysis;
+﻿using System.CodeDom.Compiler;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO;
+using System.Linq;
+using System.Text;
 using System.Threading;
-using static Microsoft.CodeAnalysis.CSharp.SyntaxFactory;
 
 namespace YaeAchievement.SourceGeneration;
 
 [Generator(LanguageNames.CSharp)]
 public sealed class MinHookAttachGenerator : IIncrementalGenerator
 {
+
+    private static SymbolDisplayFormat TypeFullNameFormat { get; } = new (
+        memberOptions:SymbolDisplayMemberOptions.IncludeContainingType,
+        genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
+        miscellaneousOptions: SymbolDisplayMiscellaneousOptions.UseSpecialTypes,
+        typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces
+    );
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         IncrementalValueProvider<ImmutableArray<AttachInfo>> provider = context.SyntaxProvider.CreateSyntaxProvider(Filter, Transform).Collect();
@@ -25,80 +35,50 @@ public sealed class MinHookAttachGenerator : IIncrementalGenerator
             {
                 Expression: IdentifierNameSyntax { Identifier.Text: "MinHook" },
                 Name.Identifier.Text: "Attach"
-            }
+            },
+            ArgumentList.Arguments.Count: 3
         };
     }
 
     private static AttachInfo Transform(GeneratorSyntaxContext context, CancellationToken token)
     {
-        InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
-        SeparatedSyntaxList<ArgumentSyntax> args = invocation.ArgumentList.Arguments;
-        if (args.Count is not 3)
-        {
-            return null;
-        }
-
-        string type = context.SemanticModel.GetTypeInfo(args[0].Expression).Type?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
-
-        if (string.IsNullOrEmpty(type))
-        {
-            return null;
-        }
-
-        return new()
-        {
-            MinimallyQualifiedType = type,
-        };
+        var invocation = (InvocationExpressionSyntax) context.Node;
+        var args = invocation.ArgumentList.Arguments;
+        var type = context.SemanticModel.GetTypeInfo(args[0].Expression).Type;
+        return type is { IsUnmanagedType: true } ? new AttachInfo(type.ToDisplayString(TypeFullNameFormat)) : null;
     }
 
     private static void Generate(SourceProductionContext context, ImmutableArray<AttachInfo> infoArray)
     {
-        CompilationUnitSyntax unit = CompilationUnit()
-            .WithMembers(List<MemberDeclarationSyntax>(
-            [
-                FileScopedNamespaceDeclaration(ParseName("Yae.Utilities")),
-                ClassDeclaration("MinHook")
-                    .WithModifiers(TokenList(Token(SyntaxKind.InternalKeyword), Token(SyntaxKind.StaticKeyword), Token(SyntaxKind.PartialKeyword)))
-                    .WithMembers(List(GenerateMethods(infoArray)))
-            ]));
-
-        context.AddSource("MinHook.Attach.g.cs", unit.NormalizeWhitespace().ToFullString());
-    }
-
-    private static IEnumerable<MemberDeclarationSyntax> GenerateMethods(ImmutableArray<AttachInfo> infoArray)
-    {
-        foreach (AttachInfo info in infoArray)
-        {
-            TypeSyntax type = ParseTypeName(info.MinimallyQualifiedType);
-
-            yield return MethodDeclaration(PredefinedType(Token(SyntaxKind.VoidKeyword)), Identifier("Attach"))
-                .WithModifiers(TokenList(Token(SyntaxKind.PublicKeyword), Token(SyntaxKind.StaticKeyword), Token(SyntaxKind.UnsafeKeyword)))
-                .WithParameterList(ParameterList(SeparatedList(
-                [
-                    Parameter(Identifier("origin")).WithType(type),
-                    Parameter(Identifier("handler")).WithType(type),
-                    Parameter(Identifier("trampoline")).WithType(type).WithModifiers(TokenList(Token(SyntaxKind.OutKeyword)))
-                ])))
-                .WithBody(Block(List<StatementSyntax>(
-                [
-                    ExpressionStatement(InvocationExpression(IdentifierName("Attach"))
-                        .WithArgumentList(ArgumentList(SeparatedList(
-                        [
-                            Argument(CastExpression(IdentifierName("nint"), IdentifierName("origin"))),
-                            Argument(CastExpression(IdentifierName("nint"), IdentifierName("handler"))),
-                            Argument(DeclarationExpression(IdentifierName("nint"), SingleVariableDesignation(Identifier("trampoline1"))))
-                                .WithRefKindKeyword(Token(SyntaxKind.OutKeyword))
-                        ])))),
-                    ExpressionStatement(AssignmentExpression(
-                        SyntaxKind.SimpleAssignmentExpression,
-                        IdentifierName("trampoline"),
-                        CastExpression(type, IdentifierName("trampoline1"))))
-                ])));
+        var sb = new StringBuilder();
+        using (var sw = new IndentedTextWriter(new StringWriter(sb))) {
+            sw.WriteLine("// <auto-generated/>");
+            sw.WriteLine("namespace Yae.Utilities;");
+            sw.WriteLine();
+            sw.WriteLine("internal static unsafe partial class MinHook {");
+            sw.Indent++;
+            foreach (var info in infoArray.Distinct()) {
+                if (info == null) {
+                    continue;
+                }
+                var t = info.FullyQualifiedType;
+                sw.WriteLine();
+                sw.WriteLine($"public static void Attach({t} origin, {t} handler, out {t} trampoline) {{");
+                sw.Indent++;
+                sw.WriteLine("if (origin == null) throw new ArgumentNullException(nameof(origin));");
+                sw.WriteLine("if (handler == null) throw new ArgumentNullException(nameof(handler));");
+                sw.WriteLine("Attach((nint)origin, (nint)handler, out nint trampoline1);");
+                sw.WriteLine("trampoline = (" + t + ")trampoline1;");
+                sw.Indent--;
+                sw.WriteLine("}");
+            }
+            sw.Indent--;
+            sw.WriteLine("}");
         }
+
+        context.AddSource("MinHook.Attach.g.cs", sb.ToString());
     }
 
-    private record AttachInfo
-    {
-        public required string MinimallyQualifiedType { get; init; }
-    }
+    private record AttachInfo(string FullyQualifiedType);
+
 }

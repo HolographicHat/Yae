@@ -26,26 +26,33 @@ public sealed class AchievementItem {
 public sealed class AchievementAllDataNotify {
 
     public List<AchievementItem> AchievementList { get; private init; } = [];
-    
-    private static AchievementAllDataNotify? Instance { get; set; }
+
+    private static AchievementAllDataNotify? _instance;
 
     public static bool OnReceive(BinaryReader reader) {
         var bytes = reader.ReadBytes();
+        if (!TryParseFrom(bytes, out _instance)) {
+            // ReSharper disable once LocalizableElement
+            AnsiConsole.WriteLine("Parse failed");
+            File.WriteAllBytes("achievement_raw_data.bin", bytes);
+            Environment.Exit(0);
+        }
         CacheFile.Write("achievement_data", bytes);
-        Instance = ParseFrom(bytes);
         return true;
     }
 
     public static void OnFinish() {
-        if (Instance == null) {
-            throw new ApplicationException("No data received");
+        if (_instance == null) {
+            throw new InvalidOperationException("No data received");
         }
-        Export.Choose(Instance);
+        Export.Choose(_instance);
     }
 
-    public static AchievementAllDataNotify ParseFrom(byte[] bytes) {
+    public static bool TryParseFrom(byte[] bytes, out AchievementAllDataNotify? result) {
         using var stream = new CodedInputStream(bytes);
         var data = new List<Dictionary<uint, uint>>();
+        var pb = GlobalVars.AchievementInfo.PbInfo;
+		Span<uint> validFieldIds = [pb.Id, pb.Status, pb.TotalProgress, pb.CurrentProgress, pb.FinishTimestamp];
         var errTimes = 0;
         try {
             uint tag;
@@ -55,11 +62,12 @@ public sealed class AchievementAllDataNotify {
                     using var eStream = stream.ReadLengthDelimitedAsStream();
                     try {
                         while ((tag = eStream.ReadTag()) != 0) {
-                            if ((tag & 7) != 0) { // not VarInt
-                                dict = null;
-                                break;
+                            var fieldId = tag >> 3;
+                            if ((tag & 7) != 0 || !validFieldIds.Contains(fieldId)) {
+                                eStream.SkipLastField();
+                                continue;
                             }
-                            dict[tag >> 3] = eStream.ReadUInt32();
+                            dict[fieldId] = eStream.ReadUInt32();
                         }
                         if (dict is { Count: > 2 }) { // at least 3 fields
                             data.Add(dict);
@@ -69,19 +77,19 @@ public sealed class AchievementAllDataNotify {
                             throw;
                         }
                     }
+                } else {
+                    stream.SkipLastField();
                 }
             }
         } catch (InvalidProtocolBufferException) {
-            // ReSharper disable once LocalizableElement
-            AnsiConsole.WriteLine("Parse failed");
-            File.WriteAllBytes("achievement_raw_data.bin", bytes);
-            Environment.Exit(0);
+            result = null;
+            return false;
         }
         if (data.Count == 0) {
-            return new AchievementAllDataNotify();
+            result = new AchievementAllDataNotify();
+            return true;
         }
-        var pb = GlobalVars.AchievementInfo.PbInfo;
-        return new AchievementAllDataNotify {
+        result = new AchievementAllDataNotify {
             AchievementList = data.Select(dict => new AchievementItem {
                 Id = dict[pb.Id],
                 Status = (AchievementStatus) dict[pb.Status],
@@ -90,6 +98,7 @@ public sealed class AchievementAllDataNotify {
                 FinishTimestamp = dict.GetValueOrDefault(pb.FinishTimestamp),
             }).ToList()
         };
+        return true;
     }
 
 }

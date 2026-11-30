@@ -45,41 +45,51 @@ internal static unsafe class Application {
 
     private static delegate*unmanaged<byte*, int, int> _toInt32;
 
-    [UnmanagedCallersOnly]
+    [UnmanagedCallersOnly] // ToInt32(Il2CppArray*, int)
     private static int OnToInt32(byte* val, int startIndex) {
         var ret = _toInt32(val, startIndex);
-        if (startIndex != 6 || *(ushort*) (val += 0x20) != 0x6745) {
+        var arr = new ReadOnlySpan<byte>(val + 0x20, *(int*) (val + 0x18));
+        if (startIndex != 6 || arr.Length < 12 || arr.Read<ushort>(0) != 0x6745) {
             return ret;
         }
-        var cmdId = BinaryPrimitives.ReverseEndianness(*(ushort*) (val + 2));
-        if (RequiredPackets.Contains(cmdId) && TryGetData(val, out var data)) {
+        var cmdId = BinaryPrimitives.ReverseEndianness(arr.Read<ushort>(2));
+        if (RequiredPackets.Contains(cmdId) && TryGetData(arr, out var data, out var allocated)) {
             Goshujin.PushPacketData(cmdId, data);
+            if (allocated) {
+                NativeMemory.Free((void*) data.AsPointer());
+            }
         }
         return ret;
-        static bool TryGetData(byte* val, out Span<byte> data) {
-            var headLen = BinaryPrimitives.ReverseEndianness(*(ushort*) (val + 4));
-            var headPtr = val + 10;
-            var dataLen = BinaryPrimitives.ReverseEndianness(*(uint*) (val + 6));
-            var dataPtr = val + 10 + headLen;
-            if (*(ushort*) (val + 10 + headLen + dataLen) != 0xAB89) {
+        static bool TryGetData(ReadOnlySpan<byte> raw, out ReadOnlySpan<byte> data, out bool allocated) {
+            var headerLen = BinaryPrimitives.ReverseEndianness(raw.Read<ushort>(4));
+            var rawDataLen = BinaryPrimitives.ReverseEndianness(raw.Read<int>(6));
+            if (12 + headerLen + rawDataLen > raw.Length || raw.Read<ushort>(10 + headerLen + rawDataLen) != 0xAB89) {
+                allocated = false;
                 data = default;
                 return false;
             }
-            var unzipLen = GetDecompressedSize(new Span<byte>(headPtr, headLen));
+            var header = raw.Slice(10, headerLen);
+            var rawData = raw.Slice(10 + headerLen, rawDataLen);
+            var unzipLen = GetDecompressedSize(header);
             if (unzipLen == 0) {
-                data = new Span<byte>(dataPtr, (int) dataLen);
+                allocated = false;
+                data = rawData;
                 return true;
             }
             var unzipBuf = NativeMemory.Alloc(unzipLen);
-            if (!Decompress(*TcpStatePtr, *SharedInfoPtr, dataPtr, dataLen, unzipBuf, unzipLen)) {
-                throw new InvalidDataException("Decompress failed.");
+            fixed (void* rawDataPtr = rawData) {
+                if (!Decompress(*TcpStatePtr, *SharedInfoPtr, rawDataPtr, rawData.Length, unzipBuf, unzipLen)) {
+                    NativeMemory.Free(unzipBuf);
+                    throw new InvalidDataException("Decompress failed.");
+                }
             }
-            data = new Span<byte>(unzipBuf, (int) unzipLen);
+            allocated = true;
+            data = new ReadOnlySpan<byte>(unzipBuf, (int) unzipLen);
             return true;
         }
     }
 
-    private static uint GetDecompressedSize(Span<byte> header) {
+    private static uint GetDecompressedSize(ReadOnlySpan<byte> header) {
         var offset = 0;
         ulong tag;
         while (offset != header.Length && (tag = ReadRawVarInt64(header, ref offset)) != 0) {
@@ -94,7 +104,8 @@ internal static unsafe class Application {
                     offset += 8;
                     break;
                 case 2:
-                    offset += (int) ReadRawVarInt64(header, ref offset);
+                    var len = (int) ReadRawVarInt64(header, ref offset);
+                    offset += len;
                     break;
                 case 3:
                 case 4:
@@ -107,10 +118,16 @@ internal static unsafe class Application {
         return 0;
     }
 
-    private static ulong ReadRawVarInt64(Span<byte> span, ref int offset) {
+    private static ulong ReadRawVarInt64(ReadOnlySpan<byte> span, ref int offset) {
         ulong result = 0;
-        for (var i = 0; i < 8; i++) {
+        for (var i = 0; i < 10; i++) {
+            if (offset >= span.Length) {
+                break;
+            }
             var b = span[offset++];
+            if (i == 9 && b > 1) {
+                break;
+            }
             result |= (ulong) (b & 0x7F) << (i * 7);
             if (b < 0x80) {
                 return result;

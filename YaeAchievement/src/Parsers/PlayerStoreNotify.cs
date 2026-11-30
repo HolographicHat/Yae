@@ -48,6 +48,9 @@ public sealed class PlayerStoreNotify {
                         }
                         break;
                     }
+                    default:
+                        stream.SkipLastField();
+                        break;
                 }
             }
         } catch (InvalidProtocolBufferException) {

@@ -1,7 +1,9 @@
 ﻿// kernel32
-GlobalLock
 OpenProcess
 GetStdHandle
+GlobalFree
+GlobalLock
+GlobalAlloc
 GlobalUnlock
 ResumeThread
 Module32Next
@@ -19,6 +21,7 @@ WriteProcessMemory
 WaitForSingleObject
 GetCurrentConsoleFontEx
 CreateToolhelp32Snapshot
+GetConsoleWindow
 
 // psapi
 GetModuleFileNameEx
@@ -28,3 +31,5 @@ OpenClipboard
 CloseClipboard
 EmptyClipboard
 SetClipboardData
+
+CLIPBOARD_FORMAT

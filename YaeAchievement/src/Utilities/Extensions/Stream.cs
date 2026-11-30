@@ -12,10 +12,12 @@ internal static class BinaryReaderExtensions {
     public static byte[] ReadBytes(this BinaryReader reader) {
         try {
             var length = reader.ReadInt32();
-            if (length is < 0 or > 512 * 1024) {
+            if (length is < 0 or > 1 * 1024 * 1024) { // 1MB
                 throw new ArgumentException(nameof(length));
             }
-            return reader.ReadBytes(length);
+            var result = new byte[length];
+            reader.BaseStream.ReadExactly(result);
+            return result;
         } catch (Exception e) when (e is IOException or ArgumentException) {
             AnsiConsole.WriteLine(App.StreamReadDataFail);
             Environment.Exit(-1);

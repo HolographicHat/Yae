@@ -92,8 +92,17 @@ internal static unsafe class Native {
         }
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static nint AsPointer(this ReadOnlySpan<byte> span) => *(nint*) Unsafe.AsPointer(ref span);
+    extension(ReadOnlySpan<byte> span) {
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public nint AsPointer() => *(nint*) Unsafe.AsPointer(ref span);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public T Read<T>(int offset) where T : unmanaged {
+            return *(T*) (span.AsPointer() + offset);
+        }
+
+    }
 
 }
 

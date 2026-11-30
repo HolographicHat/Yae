@@ -1,4 +1,6 @@
-﻿using System.ComponentModel;
+﻿using System.Buffers;
+using System.ComponentModel;
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -129,7 +131,7 @@ public static class Export {
             var finishAt = "";
             if (ach.FinishTimestamp != 0) {
                 var ts = Convert.ToInt64(ach.FinishTimestamp);
-                finishAt = DateTimeOffset.FromUnixTimeSeconds(ts).ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss");
+                finishAt = DateTimeOffset.FromUnixTimeSeconds(ts).ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss", CultureInfo.InvariantCulture);
             }
             var current = ach.Status != AchievementStatus.Unfinished
                 ? ach.CurrentProgress == 0 ? ach.TotalProgress : ach.CurrentProgress
@@ -139,15 +141,33 @@ public static class Export {
                 achInfo.Description, current, ach.TotalProgress, finishAt
             ]);
         }
-        var output = new List<string> { "ID,状态,特辑,名称,描述,当前进度,目标进度,完成时间" };
-        output.AddRange(outList.OrderBy(v => v[2]).Select(item => {
-            item[2] = info.Group[(uint) item[2]];
-            return item.JoinToString(",");
-        }));
         var path = Path.GetFullPath($"achievement-{DateTime.Now:yyyyMMddHHmmss}.csv");
-        if (TryWriteToFile(path, $"\uFEFF{string.Join("\n", output)}")) {
+        try {
+            using (var sw = new StreamWriter(path)) {
+                // todo: i18n
+                sw.WriteLine("\uFEFFID,状态,特辑,名称,描述,当前进度,目标进度,完成时间");
+                foreach (var item in outList.OrderBy(v => v[2])) {
+                    item[2] = info.Group[(uint) item[2]];
+                    for (var i = 0; i < item.Count; i++) {
+                        var obj = item[i];
+                        if (obj is string s && s.ContainsAny(SearchValues.Create(',', '"', '\r', '\n'))) {
+                            sw.Write('"');
+                            sw.Write(s.Replace("\"", "\"\""));
+                            sw.Write('"');
+                        } else {
+                            sw.Write(obj.ToString());
+                        }
+                        if (i != item.Count - 1) {
+                            sw.Write(',');
+                        }
+                    }
+                    sw.WriteLine();
+                }
+            }
             AnsiConsole.WriteLine(App.ExportToFileSuccess, path);
             Process.Start("explorer.exe", $"{Path.GetDirectoryName(path)}");
+        } catch (UnauthorizedAccessException) {
+            AnsiConsole.WriteLine(App.NoWritePermission, path);
         }
     }
 
@@ -162,10 +182,6 @@ public static class Export {
     // ReSharper disable once InconsistentNaming
     private static bool CheckWinUIAppScheme(string protocol) {
         return (string?)Registry.ClassesRoot.OpenSubKey(protocol)?.GetValue("") == $"URL:{protocol}";
-    }
-
-    private static string JoinToString(this IEnumerable<object> list, string separator) {
-        return string.Join(separator, list);
     }
 
     private static readonly List<uint> UnusedAchievement = [ 84517 ];

@@ -21,7 +21,7 @@ internal static unsafe class GameMethod {
 
     public static void** SharedInfoPtr { get; set; }
 
-    public static delegate*unmanaged<void*, void*, void*, uint, void*, uint, bool> Decompress { get; set; }
+    public static delegate*unmanaged<void*, void*, void*, int, void*, uint, bool> Decompress { get; set; }
 
 }
 
@@ -64,7 +64,7 @@ internal static class Goshujin {
         }
     }
 
-    public static void PushPacketData(ushort cmdId, Span<byte> data) {
+    public static void PushPacketData(ushort cmdId, ReadOnlySpan<byte> data) {
         using (_lock.EnterScope()) {
             _pipeWriter.Write((byte) 4);
             _pipeWriter.Write(cmdId);
@@ -101,7 +101,7 @@ internal static class Goshujin {
         GameMethod.ToInt32 = (delegate*unmanaged<byte*, int, int>) Native.RVAToVA(_pipeReader.ReadUInt32());
         GameMethod.TcpStatePtr = (void**) Native.RVAToVA(_pipeReader.ReadUInt32());
         GameMethod.SharedInfoPtr = (void**) Native.RVAToVA(_pipeReader.ReadUInt32());
-        GameMethod.Decompress = (delegate*unmanaged<void*, void*, void*, uint, void*, uint, bool>) Native.RVAToVA(_pipeReader.ReadUInt32());
+        GameMethod.Decompress = (delegate*unmanaged<void*, void*, void*, int, void*, uint, bool>) Native.RVAToVA(_pipeReader.ReadUInt32());
     }
 
     public static void ResumeMainThread() {

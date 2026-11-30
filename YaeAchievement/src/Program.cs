@@ -53,7 +53,7 @@ internal static class Program {
         AchievementAllDataNotify? data = null;
         try {
             if (CacheFile.TryRead("achievement_data", out var cache)) {
-                data = AchievementAllDataNotify.ParseFrom(cache.Content.ToByteArray());
+                _ = AchievementAllDataNotify.TryParseFrom(cache.Content.ToByteArray(), out data);
             }
         } catch (Exception) { /* ignored */ }
 
@@ -68,9 +68,9 @@ internal static class Program {
         }
 
         StartAndWaitResult(AppConfig.GamePath, () => {
-#if DEBUG_EX
+#if STORE_DATA && !IS_PUBLISHING
             PlayerPropNotify.OnFinish();
-            File.WriteAllText("store_data.json", JsonSerializer.Serialize(PlayerStoreNotify.Instance, new JsonSerializerOptions {
+            File.WriteAllText("store_data.json", System.Text.Json.JsonSerializer.Serialize(PlayerStoreNotify.Instance, new System.Text.Json.JsonSerializerOptions {
                 WriteIndented = true,
                 DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
             }));
@@ -78,7 +78,7 @@ internal static class Program {
             AchievementAllDataNotify.OnFinish();
             Environment.Exit(0);
         });
-        while (true) {}
+        SpinWait.SpinUntil(() => false);
     }
 
     [ModuleInitializer]

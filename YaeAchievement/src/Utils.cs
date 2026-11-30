@@ -6,10 +6,11 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.System.Console;
+using Windows.Win32.System.Memory;
+using Windows.Win32.System.Ole;
 using Proto;
 using Spectre.Console;
 using YaeAchievement.Parsers;
@@ -64,7 +65,7 @@ public static class Utils {
             if (data.Length != size || Crc32.Compute(data) != hash) {
                 throw new InvalidDataException();
             }
-            if (data.Length > 44 && Unsafe.As<byte, uint>(ref data[0]) == 0x38464947) { // GIF8
+            if (data.Length > 52 && Unsafe.As<byte, uint>(ref data[0]) == 0x38464947) { // GIF8
                 var seed = Unsafe.As<byte, uint>(ref data[44]) ^ 0x01919810;
                 var hush = Unsafe.As<byte, uint>(ref data[48]) - 0x32123432; // 　　　　　　　　　？！！
                 var span = data.AsSpan()[52..];
@@ -74,13 +75,11 @@ public static class Utils {
                     span[i] ^= xorTable[i % 4096];
                 }
                 using var dataStream = new MemoryStream();
-                unsafe {
-                    fixed (byte* p = span) {
-                        var cmpStream = new UnmanagedMemoryStream(p, span.Length);
-                        using var decompressor = new BrotliStream(cmpStream, CompressionMode.Decompress);
-                        // ReSharper disable once MethodHasAsyncOverload
-                        decompressor.CopyTo(dataStream);
-                    }
+                fixed (byte* p = span) {
+                    var cmpStream = new UnmanagedMemoryStream(p, span.Length);
+                    using var decompressor = new BrotliStream(cmpStream, CompressionMode.Decompress);
+                    // ReSharper disable once MethodHasAsyncOverload
+                    decompressor.CopyTo(dataStream);
                 }
                 data = dataStream.ToArray();
                 if (Crc32.Compute(data) != hush) {
@@ -101,9 +100,9 @@ public static class Utils {
             }
             response.EnsureSuccessStatusCode();
             var bytes = await response.Content.ReadAsByteArrayAsync();
-            if (cacheKey != null) {
-                var etag = response.Headers.ETag!.Tag;
-                CacheFile.Write(cacheKey, bytes, etag);
+            var tag = response.Headers.ETag;
+            if (cacheKey != null && tag != null) {
+                CacheFile.Write(cacheKey, bytes, tag.Tag);
             }
             return bytes;
         }
@@ -118,14 +117,32 @@ public static class Utils {
     }
 
     public static unsafe void CopyToClipboard(string text) {
-        if (Native.OpenClipboard(HWND.Null)) {
+        if (Native.OpenClipboard(Native.GetConsoleWindow())) {
             Native.EmptyClipboard();
-            var hGlobal = (HGLOBAL) Marshal.AllocHGlobal((text.Length + 1) * 2);
-            var hPtr = (nint) Native.GlobalLock(hGlobal);
-            Marshal.Copy(text.ToCharArray(), 0, hPtr, text.Length);
-            Native.GlobalUnlock((HGLOBAL) hPtr);
-            Native.SetClipboardData(13,  new HANDLE(hPtr));
-            Marshal.FreeHGlobal(hGlobal);
+            var tLen = text.Length;
+            var hGlb = Native.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, (nuint) ((tLen + 1) * sizeof(char)));
+            if (hGlb.IsNull) {
+                var ex = new Win32Exception();
+                Native.CloseClipboard();
+                throw ex;
+            }
+            var hPtr = Native.GlobalLock(hGlb);
+            if (hPtr == null) {
+                var ex = new Win32Exception();
+                Native.GlobalFree(hGlb);
+                Native.CloseClipboard();
+                throw ex;
+            }
+            var hSpan = new Span<char>(hPtr, tLen + 1);
+            text.CopyTo(hSpan);
+            hSpan[tLen] = '\0';
+            Native.GlobalUnlock(hGlb);
+            if (Native.SetClipboardData((uint) CLIPBOARD_FORMAT.CF_UNICODETEXT, (HANDLE) hGlb.Value).IsNull) {
+                var ex = new Win32Exception();
+                Native.GlobalFree(hGlb);
+                Native.CloseClipboard();
+                throw ex;
+            }
             Native.CloseClipboard();
         } else {
             throw new Win32Exception();
@@ -159,7 +176,9 @@ public static class Utils {
                         await srcStream.CopyToAsync(dstStream);
                     }
                     await File.WriteAllBytesAsync(tmpPath, newBin);
-                    ShellOpen(updaterPath, $"{Environment.ProcessId} \"{tmpPath}\"");
+                    if (!ShellOpen(updaterPath, $"{Environment.ProcessId} \"{tmpPath}\"")) {
+                        throw new InvalidOperationException("Failed to start updater.");
+                    }
                     await StartSpinnerAsync(App.UpdateChecking, _ => Task.Delay(1919810));
                     GlobalVars.PauseOnExit = false;
                     Environment.Exit(0);
@@ -174,26 +193,22 @@ public static class Utils {
                 await File.WriteAllBytesAsync(GlobalVars.LibFilePath, data); // 要求重启电脑
             }
         } catch (IOException e) when ((uint) e.HResult == 0x80070020) { // ERROR_SHARING_VIOLATION
-            // IO_SharingViolation_File
             // The process cannot access the file '{0}' because it is being used by another process.
-            AnsiConsole.WriteLine("文件 {0} 被其它程序占用，请 重启电脑 或 解除文件占用 后重试。", e.Message[36..^46]);
+            AnsiConsole.WriteLine(e.Message);
+            AnsiConsole.WriteLine("文件被其它程序占用，请 重启电脑 或 解除文件占用 后重试。");
             Environment.Exit(-1);
         }
     }
 
     // ReSharper disable once UnusedMethodReturnValue.Global
     public static bool ShellOpen(string path, string args = "") {
-        try {
-            return new Process {
-                StartInfo = new ProcessStartInfo {
-                    FileName = path,
-                    UseShellExecute = true,
-                    Arguments = args
-                }
-            }.Start();
-        } catch (Exception) {
-            return false;
-        }
+        return new Process {
+            StartInfo = new ProcessStartInfo {
+                FileName = path,
+                UseShellExecute = true,
+                Arguments = args
+            }
+        }.Start();
     }
 
     internal static Process? GetGameProcess() => Process.GetProcessesByName("YuanShen")
@@ -297,8 +312,8 @@ public static class Utils {
                             _proc!.ResumeMainThread();
                             break;
                         case 0xFF:
-                            writer.Write(true);
                             _isUnexpectedExit = false;
+                            writer.Write(true);
                             onFinish();
                             return;
                     }
@@ -337,7 +352,7 @@ public static class Utils {
     }
 
     internal static unsafe void FixTerminalFont() {
-        if (!CultureInfo.CurrentCulture.Name.StartsWith("zh")) {
+        if (!CultureInfo.CurrentCulture.Name.StartsWith("zh", StringComparison.InvariantCultureIgnoreCase)) {
             return;
         }
         var handle = Native.GetStdHandle(STD_HANDLE.STD_OUTPUT_HANDLE);
