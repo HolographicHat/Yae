@@ -68,7 +68,7 @@ internal static class Program {
             options.Dsn = File.Exists($"{GlobalVars.DataPath}/DISABLE_TELEMETRY")
                 ? ""
                 : "https://92f11b64b0ef52cabc94f21df0428f5b@sentry.snapgenshin.cn/9";
-#if DEBUG && false
+#if SENTRY_DEBUG
             options.Debug = true;
 #endif
             options.TracesSampleRate = 1.0;
@@ -82,11 +82,11 @@ internal static class Program {
         if (GetGameProcess() != null) {
             Log.ErrorAndExit(string.Format(App.GenshinIsRunning, 0));
         }
-        SentrySdk.Logger.LogInfo(log => {
-            log.SetAttribute("args.game", "X");
-            log.SetAttribute("args.target", exportTarget);
-            log.SetAttribute("args.capture", captureMethod);
-        }, "Initialized.");
+        SentrySdk.AddBreadcrumb("", "Arguments", null, new Dictionary<string, string> {
+            { "game", gamePath },
+            { "target", exportTarget.ToString() },
+            { "capture", captureMethod.ToString() },
+        });
 
         await CheckUpdate(captureMethod == CaptureMethod.NativeLibrary);
 

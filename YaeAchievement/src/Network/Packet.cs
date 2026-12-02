@@ -31,10 +31,16 @@ internal static unsafe partial class Oodle {
         0x92, 0x24, 0x49, 0x92, 0x24, 0x49, 0xD2, 0xD9, 0x36, 0x8E, 0xDD, 0x95, 0x68,
     ];
 
-    [LibraryImport("oodle-network")]
+    #if PUBLISH_AOT
+    private const string LibName = "oodle-network-static";
+    #else
+    private const string LibName = "oodle-network-shared";
+    #endif
+
+    [LibraryImport(LibName)]
     private static partial nint OodleNetwork1_Shared_Size(int htbits);
 
-    [LibraryImport("oodle-network")]
+    [LibraryImport(LibName)]
     [return:MarshalAs(UnmanagedType.I4)]
     private static partial bool OodleNetwork1TCP_Decode(nint state, nint shared, void* comp, nint compLen, void* raw, nint rawLen);
 

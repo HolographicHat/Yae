@@ -21,18 +21,18 @@
         <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     </PropertyGroup>
 
-    <PropertyGroup Condition="$(PublishAot) == 'true'">
+    <PropertyGroup Condition="$(_IsPublishing) == 'true' and $(PublishAot) == 'true'">
         <DefineConstants>$(DefineConstants);PUBLISH_AOT</DefineConstants>
     </PropertyGroup>
 
-    <ItemGroup Condition="$(PublishAot) == 'true'">
-        <DirectPInvoke Include="oodle-network"/>
-        <NativeLibrary Include="lib\oodle-network.lib"/>
+    <ItemGroup Condition="$(_IsPublishing) == 'true' and $(PublishAot) == 'true'">
+        <DirectPInvoke Include="oodle-network-static"/>
+        <NativeLibrary Include="lib\oodle-network-static.lib"/>
     </ItemGroup>
 
-    <ItemGroup Condition="$(PublishAot) != 'true'">
-        <Content Include="lib/oodle-network.dll" CopyToOutputDirectory="PreserveNewest">
-            <Link>oodle-network.dll</Link>
+    <ItemGroup Condition="$(_IsPublishing) != 'true' or $(PublishAot) != 'true'">
+        <Content Include="lib/oodle-network-shared.dll" CopyToOutputDirectory="Always">
+            <Link>oodle-network-shared.dll</Link>
         </Content>
     </ItemGroup>
 
