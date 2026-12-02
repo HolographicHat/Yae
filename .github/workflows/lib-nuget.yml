@@ -20,6 +20,8 @@ jobs:
     defaults:
       run:
         working-directory: YaeAchievementLib
+    permissions:
+      id-token: write
     steps:
     - uses: actions/checkout@v4
     - uses: actions/setup-dotnet@v4
@@ -27,9 +29,14 @@ jobs:
         dotnet-version: 11.0.x
     - name: Build native library
       run: dotnet publish
+    - name: NuGet login
+      uses: NuGet/login@v1
+      id: login
+      with:
+        user: ${{ secrets.NUGET_USER }}
     - name: Publish to NuGet
       if: ${{ inputs.perform_publish }}
-      run: nuget push bin\Release\*.nupkg ${{ secrets.NUGET_API_KEY }} -src https://api.nuget.org/v3/index.json
+      run: dotnet nuget push bin\Release\*.nupkg --api-key ${{steps.login.outputs.NUGET_API_KEY}} --source https://api.nuget.org/v3/index.json
     - name: Upload nuget package
       uses: actions/upload-artifact@v4
       with:
