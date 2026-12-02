@@ -54,9 +54,12 @@ internal static unsafe class Application {
         }
         var cmdId = BinaryPrimitives.ReverseEndianness(arr.Read<ushort>(2));
         if (RequiredPackets.Contains(cmdId) && TryGetData(arr, out var data, out var allocated)) {
-            Goshujin.PushPacketData(cmdId, data);
-            if (allocated) {
-                NativeMemory.Free((void*) data.AsPointer());
+            try {
+                Goshujin.PushPacketData(cmdId, data);
+            } finally {
+                if (allocated) {
+                    NativeMemory.Free((void*) data.AsPointer());
+                }
             }
         }
         return ret;

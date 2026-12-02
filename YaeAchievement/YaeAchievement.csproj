@@ -11,24 +11,26 @@
         <AssemblyVersion>5.8.0</AssemblyVersion>
         <ApplicationIcon>res\icon.ico</ApplicationIcon>
         <ApplicationManifest>res\app.manifest</ApplicationManifest>
+        <DefineConstants>$(DefineConstants);ENABLE_SENTRY</DefineConstants>
     </PropertyGroup>
 
     <PropertyGroup>
         <PublishAot>true</PublishAot>
         <RuntimeIdentifier>win-x64</RuntimeIdentifier>
         <OptimizationPreference>Size</OptimizationPreference>
+        <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     </PropertyGroup>
 
-    <PropertyGroup Condition="$(_IsPublishing) == 'true'">
-        <DefineConstants>$(DefineConstants);IS_PUBLISHING</DefineConstants>
+    <PropertyGroup Condition="$(PublishAot) == 'true'">
+        <DefineConstants>$(DefineConstants);PUBLISH_AOT</DefineConstants>
     </PropertyGroup>
 
-    <ItemGroup Condition="$(_IsPublishing) == 'true'">
+    <ItemGroup Condition="$(PublishAot) == 'true'">
         <DirectPInvoke Include="oodle-network"/>
         <NativeLibrary Include="lib\oodle-network.lib"/>
     </ItemGroup>
 
-    <ItemGroup Condition="$(_IsPublishing) != 'true'">
+    <ItemGroup Condition="$(PublishAot) != 'true'">
         <Content Include="lib/oodle-network.dll" CopyToOutputDirectory="PreserveNewest">
             <Link>oodle-network.dll</Link>
         </Content>
@@ -49,7 +51,7 @@
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
-        <PackageReference Include="Sentry" Version="5.13.0" Condition="$(DefineConstants.Contains('ENABLE_SENTRY'))"/>
+        <PackageReference Include="Sentry" Version="7.1.0" Condition="$(DefineConstants.Contains('ENABLE_SENTRY'))" />
         <PackageReference Include="System.CommandLine" Version="3.0.0"/>
     </ItemGroup>
 

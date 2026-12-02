@@ -1,7 +1,7 @@
 ﻿#if STORE_DATA
 using Google.Protobuf;
 using Proto;
-using Spectre.Console;
+using YaeAchievement.Utilities;
 
 // ReSharper disable MemberCanBePrivate.Global
 // ReSharper disable CollectionNeverQueried.Global

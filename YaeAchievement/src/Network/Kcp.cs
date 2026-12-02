@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using PacketDotNet;
+using YaeAchievement.Utilities;
 
 namespace YaeAchievement.Network;
 
@@ -32,6 +33,7 @@ internal sealed class KcpPacketHandler {
     private static readonly TimeSpan FragmentLifetime = TimeSpan.FromSeconds(30);
 
     private readonly record struct Fragment(byte Remaining, byte[] Data, long ReceivedAt);
+    private readonly record struct RecoveryPoint(uint Sn, byte Remaining, long FirstSeen);
 
     private readonly Lock _sync = new();
     private readonly TimeProvider _clock;
@@ -40,6 +42,7 @@ internal sealed class KcpPacketHandler {
     private uint _conv, _token, _nextSn;
     private int _queuedBytes;
     private long _lastSweep;
+    private RecoveryPoint? _outsideWindow;
 
     public KcpPacketHandler() : this(0, 0) { }
 
@@ -80,6 +83,7 @@ internal sealed class KcpPacketHandler {
         _token = token;
         _nextSn = firstSequence;
         _pending.Clear();
+        _outsideWindow = null;
         _ready.Clear();
         _queuedBytes = 0;
         _lastSweep = _clock.GetTimestamp();
@@ -93,7 +97,6 @@ internal sealed class KcpPacketHandler {
                 return;
             }
             var now = _clock.GetTimestamp();
-            ExpireFragments(now);
             while (!segments.IsEmpty) {
                 var header = MemoryMarshal.Read<KcpHeader>(segments);
                 if (header.Cmd == CmdPush) {
@@ -101,20 +104,24 @@ internal sealed class KcpPacketHandler {
                 }
                 segments = segments[(sizeof(KcpHeader) + header.Len)..];
             }
+            ExpireFragments(now);
         }
     }
 
     public bool TryDequeue([NotNullWhen(true)] out Packet? packet) {
         lock (_sync) {
             ExpireFragments(_clock.GetTimestamp());
-            if (!_ready.TryDequeue(out var msg)) {
-                packet = null;
-                return false;
+            while (_ready.TryDequeue(out var msg)) {
+                _queuedBytes -= msg.Value.Length;
+                QueueCompleteMessages();
+                if (msg.Value.Length >= 12) {
+                    packet = new Packet(msg.Value);
+                    return true;
+                }
+                Log.Warn($"KCP {_conv}: skipping short message ending at SN {msg.Key} ({msg.Value.Length} bytes).");
             }
-            packet = new Packet(msg.Value);
-            _queuedBytes -= msg.Value.Length;
-            QueueCompleteMessages();
-            return true;
+            packet = null;
+            return false;
         }
     }
 
@@ -142,7 +149,21 @@ internal sealed class KcpPacketHandler {
     }
 
     private void BufferFragment(uint sn, byte remaining, ReadOnlySpan<byte> payload, long now) {
-        if (sn - _nextSn >= ReceiveWindow || _pending.ContainsKey(sn)) return;
+        if (_outsideWindow.HasValue && unchecked((int)(sn - _nextSn)) >= ReceiveWindow) {
+            // An expired gap can put this incoming fragment back inside the receive window.
+            ExpireFragments(now);
+        }
+        var distance = unchecked((int)(sn - _nextSn));
+        if (distance < 0) return; // Already delivered or skipped, including across SN wraparound.
+        if (distance >= ReceiveWindow) {
+            // Keep a boundary and a deadline even when all observed traffic is beyond the window.
+            // No out-of-window payload is retained.
+            if (_outsideWindow is not { } outside || unchecked((int)(sn - outside.Sn)) > 0) {
+                _outsideWindow = new RecoveryPoint(sn, remaining, _outsideWindow?.FirstSeen ?? now);
+            }
+            return;
+        }
+        if (_pending.ContainsKey(sn)) return;
         _pending.Add(sn, new Fragment(remaining, payload.ToArray(), now));
         QueueCompleteMessages();
     }
@@ -174,6 +195,9 @@ internal sealed class KcpPacketHandler {
             _ready.Enqueue(new KeyValuePair<uint, byte[]>(unchecked(_nextSn - 1), message));
             _queuedBytes += byteCount;
         }
+        if (_outsideWindow is { } outside && unchecked((int)(outside.Sn - _nextSn)) < 0) {
+            _outsideWindow = null;
+        }
     }
 
     private byte[] TakeMessage(int fragmentCount, int byteCount) {
@@ -195,15 +219,29 @@ internal sealed class KcpPacketHandler {
     private void ExpireFragments(long now) {
         if (_clock.GetElapsedTime(_lastSweep, now) < SweepInterval) return;
         _lastSweep = now;
-        uint completeSegments = 0;
-        while (TryMeasureMessage(unchecked(_nextSn + completeSegments), out var count, out _)) {
-            completeSegments += (uint)count;
-        }
-        foreach (var (sn, fragment) in _pending) {
-            if (unchecked(sn - _nextSn) < completeSegments) continue;
-            if (_clock.GetElapsedTime(fragment.ReceivedAt, now) >= FragmentLifetime) {
-                _pending.Remove(sn);
+        // A complete head may be waiting for queue capacity. It must survive any timeout.
+        while (!TryMeasureMessage(_nextSn, out _, out _)) {
+            var candidate = _outsideWindow;
+            foreach (var (sn, fragment) in _pending) {
+                if (candidate == null || unchecked(sn - _nextSn) <= unchecked(candidate.Value.Sn - _nextSn)) {
+                    candidate = new RecoveryPoint(sn, fragment.Remaining, fragment.ReceivedAt);
+                }
             }
+            if (candidate is not { } first || _clock.GetElapsedTime(first.FirstSeen, now) < FragmentLifetime) {
+                return;
+            }
+
+            // Even a middle fragment identifies the end of its message. Its payload cannot
+            // be delivered on its own, but the following sequence starts a new message.
+            var lastSkipped = unchecked(first.Sn + first.Remaining);
+            Log.Warn($"KCP {_conv}: capture gap timed out, skipping SN {_nextSn} through {lastSkipped}.");
+            foreach (var sn in _pending.Keys) {
+                if (unchecked(sn - _nextSn) <= unchecked(lastSkipped - _nextSn)) {
+                    _pending.Remove(sn);
+                }
+            }
+            _nextSn = unchecked(lastSkipped + 1);
+            QueueCompleteMessages();
         }
     }
 }

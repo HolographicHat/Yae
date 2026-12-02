@@ -17,12 +17,11 @@ internal static class NativeLibrary {
             var nativeConf = GlobalVars.AchievementInfo.NativeConfig;
             int type;
             while ((type = stream.ReadByte()) != -1) {
+                Log.Trace($"Recv command {type:X2}");
                 switch (type) {
                     case 0x03:
-#if STORE_DATA
                         writer.Write(PlayerPropNotify.OnReceive(reader));
                         break;
-#endif
                     case 0x04:
                         var cmdId = reader.ReadUInt16();
                         if (cmdId == nativeConf.AchievementCmdId) {
@@ -45,11 +44,9 @@ internal static class NativeLibrary {
                         writer.Write(uint.MaxValue); // EOF
                         break;
                     case 0xFB:
-#if STORE_DATA
                         foreach (var propType in PlayerPropNotify.Props.Keys) {
                             writer.Write((int) propType);
                         }
-#endif
                         writer.Write(uint.MaxValue); // EOF
                         break;
                     case 0xFD:
@@ -75,8 +72,8 @@ internal static class NativeLibrary {
                         proc.ResumeMainThread();
                         break;
                     case 0xFF:
-                        Utils.IsUnexpectedExit = false;
                         writer.Write(true);
+                        Utils.IsUnexpectedExit = false;
                         return;
                 }
             }

@@ -1,5 +1,6 @@
 ﻿using System.CommandLine;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using Spectre.Console;
 using YaeAchievement.Parsers;
@@ -10,7 +11,7 @@ namespace YaeAchievement;
 
 internal static class Program {
 
-    public static async Task Main(string[] args) {
+    public static async Task<int> Main(string[] args) {
 
         AnsiConsole.WriteLine(@"----------------------------------------------------");
         AnsiConsole.WriteLine(App.AppBanner, GlobalVars.AppVersionName);
@@ -22,6 +23,7 @@ internal static class Program {
         };
         var exportTargetOption = new Option<int>("--target") {
             Description = "The target platform for exporting data.",
+            DefaultValueFactory = _ => 114514,
         };
         var captureMethodOption = new Option<CaptureMethod>("--capture") {
             Description = "The method to capture data.",
@@ -41,12 +43,20 @@ internal static class Program {
                 return;
             }
             var gamePath = parseResult.GetValue(gameFileOption)?.FullName;
-            int? exportTarget = parseResult.GetValue(exportTargetOption);
+            var exportTarget = parseResult.GetValue(exportTargetOption);
             var captureMethod = parseResult.GetValue(captureMethodOption);
-            captureMethod = captureMethod == CaptureMethod.None ? CaptureMethod.Pcap : captureMethod;
-            await YaeMain(gamePath ?? "auto", exportTarget ?? 114514, captureMethod);
+            if (captureMethod == CaptureMethod.None) {
+                if (NativeLibrary.TryLoad("wpcap.dll", out _)) {
+                    captureMethod = CaptureMethod.Pcap;
+                } else if (NativeLibrary.TryLoad("PktMonApi.dll", out _)) {
+                    captureMethod = CaptureMethod.PktMon;
+                } else {
+                    captureMethod = CaptureMethod.NativeLibrary;
+                }
+            }
+            await YaeMain(gamePath ?? "auto", exportTarget, captureMethod);
         });
-        await rootCommand.Parse(args).InvokeAsync();
+        return await rootCommand.Parse(args).InvokeAsync();
     }
 
     private static async Task YaeMain(string gamePath, int exportTarget, CaptureMethod captureMethod) {
@@ -55,20 +65,15 @@ internal static class Program {
             Environment.Exit(302);
         }
         SentrySdk.Init(options => {
-            options.Dsn = "https://92f11b64b0ef52cabc94f21df0428f5b@sentry.snapgenshin.com/9";
+            options.Dsn = File.Exists($"{GlobalVars.DataPath}/DISABLE_TELEMETRY")
+                ? ""
+                : "https://92f11b64b0ef52cabc94f21df0428f5b@sentry.snapgenshin.cn/9";
 #if DEBUG
             options.Debug = true;
 #endif
             options.TracesSampleRate = 1.0;
             options.AutoSessionTracking = true;
-            options.SetBeforeSend(static e => {
-                e.Release = GlobalVars.AppVersionName;
-                return e;
-            });
-            options.SetBeforeSendTransaction(static e => {
-                e.Release = GlobalVars.AppVersionName;
-                return e;
-            });
+            options.Release = GlobalVars.AppVersionName;
             options.CacheDirectoryPath = GlobalVars.DataPath;
         });
         InstallExitHook();
@@ -77,6 +82,11 @@ internal static class Program {
         if (GetGameProcess() != null) {
             Log.ErrorAndExit(string.Format(App.GenshinIsRunning, 0));
         }
+        SentrySdk.Logger.LogInfo(log => {
+            log.SetAttribute("args.game", "X");
+            log.SetAttribute("args.target", exportTarget);
+            log.SetAttribute("args.capture", captureMethod);
+        }, "Initialized.");
 
         await CheckUpdate(captureMethod == CaptureMethod.NativeLibrary);
 
@@ -99,6 +109,7 @@ internal static class Program {
                 return;
             }
         }
+        GlobalVars.AchievementInfo.NativeConfig.DispatchKeySeeds[0x45D023F15E78EFD0] = false;
         StartAndWaitResult(captureMethod, AppConfig.GamePath);
         SpinWait.SpinUntil(() => false);
     }

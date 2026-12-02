@@ -21,7 +21,7 @@ public class Session(uint conv, uint token) {
         var kcp = pkt.SourcePort is 22101 or 22102 ? _clientboundHandler : _serverboundHandler;
         kcp.Receive(pkt);
         PacketStatus lastStatus;
-        if (_serverboundHandler.TryDequeue(out var packet)) {
+        while (_serverboundHandler.TryDequeue(out var packet)) {
             // OnPlayerLoginReq
             if (_keyExchanged && _playerTokenRsp != null && packet.Length > 256) {
                 var rand = ReadServerRandFromTokenRsp(_playerTokenRsp);
@@ -41,7 +41,7 @@ public class Session(uint conv, uint token) {
                 Log.Error($"Serverbound packet decode fail: {lastStatus} {packet.ToBase64()}");
             }
         }
-        if (_clientboundHandler.TryDequeue(out packet)) {
+        while (_clientboundHandler.TryDequeue(out var packet)) {
             Log.Trace($"S → C {packet.CmdId} {packet.Length}");
             if (packet.TryGetContent(out _, out var bytes, out lastStatus)) {
                 // GetPlayerTokenRsp

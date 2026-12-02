@@ -1,7 +1,6 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 using Google.Protobuf;
-using Spectre.Console;
 using YaeAchievement.Utilities;
 
 namespace YaeAchievement.Parsers;
@@ -31,10 +30,9 @@ public sealed class AchievementAllDataNotify {
 
     public static bool OnReceive(byte[] bytes) {
         if (!TryParseFrom(bytes, out _instance)) {
-            // ReSharper disable once LocalizableElement
             Log.Error("Parse failed");
             File.WriteAllBytes("achievement_raw_data.bin", bytes);
-            Environment.Exit(0);
+            Environment.Exit(-1);
         }
         CacheFile.Write("achievement_data", bytes);
         return true;
@@ -52,6 +50,7 @@ public sealed class AchievementAllDataNotify {
         var data = new List<Dictionary<uint, uint>>();
         var pb = GlobalVars.AchievementInfo.PbInfo;
 		Span<uint> validFieldIds = [pb.Id, pb.Status, pb.TotalProgress, pb.CurrentProgress, pb.FinishTimestamp];
+		uint[] requiredFieldIds = [pb.Id, pb.Status, pb.TotalProgress];
         var errTimes = 0;
         try {
             uint tag;
@@ -68,7 +67,7 @@ public sealed class AchievementAllDataNotify {
                             }
                             dict[fieldId] = eStream.ReadUInt32();
                         }
-                        if (dict is { Count: > 2 }) { // at least 3 fields
+                        if (requiredFieldIds.All(dict.ContainsKey)) {
                             data.Add(dict);
                         }
                     } catch (InvalidProtocolBufferException) {

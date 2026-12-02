@@ -46,9 +46,10 @@ internal static class Utils {
         //
         if (_updateInfo?.CdnFiles.TryGetValue(path, out var cdnFile) == true) {
             try {
+                var cts = new CancellationTokenSource();
                 var data = await cdnFile.Urls
-                    .Select(url => GetFileFromCdn(url, cacheKey, cdnFile.Hash, cdnFile.Size))
-                    .WhenFirstSuccessful()
+                    .Select(url => GetFileFromCdn(url, cacheKey, cdnFile.Hash, cdnFile.Size, cts.Token))
+                    .WhenFirstSuccessful(cts)
                     .Unwrap();
                 transaction.Finish();
                 return data;
@@ -56,11 +57,12 @@ internal static class Utils {
         }
         //
         try {
+            var cts = new CancellationTokenSource();
             var data = await WhenFirstSuccessful([
-                GetFileReal($"https://rin.holohat.work/{path}", cacheKey),
-                GetFileReal($"https://ena-rin.holohat.work//{path}", cacheKey),
-                GetFileReal($"https://cn-cd-1259389942.file.myqcloud.com/{path}", cacheKey)
-            ]).Unwrap();
+                GetFileReal($"https://rin.holohat.work/{path}", cacheKey, cts.Token),
+                GetFileReal($"https://ena-rin.holohat.work//{path}", cacheKey, cts.Token),
+                GetFileReal($"https://cn-cd-1259389942.file.myqcloud.com/{path}", cacheKey, cts.Token)
+            ], cts).Unwrap();
             transaction.Finish();
             return data;
         } catch (Exception e) when (e is SocketException or TaskCanceledException or HttpRequestException) {
@@ -69,8 +71,8 @@ internal static class Utils {
         transaction.Finish();
         Environment.Exit(-1);
         throw new UnreachableException();
-        static async Task<byte[]> GetFileFromCdn(string url, string? cacheKey, uint hash, uint size) {
-            var data = await GetFileReal(url, cacheKey);
+        static async Task<byte[]> GetFileFromCdn(string url, string? cacheKey, uint hash, uint size, CancellationToken cancellationToken) {
+            var data = await GetFileReal(url, cacheKey, cancellationToken);
             if (data.Length != size || Crc32.Compute(data) != hash) {
                 throw new InvalidDataException();
             }
@@ -97,18 +99,18 @@ internal static class Utils {
             }
             return data;
         }
-        static async Task<byte[]> GetFileReal(string url, string? cacheKey) {
+        static async Task<byte[]> GetFileReal(string url, string? cacheKey, CancellationToken cancellationToken) {
             using var reqwest = new HttpRequestMessage(HttpMethod.Get, url);
             CacheItem? cache = null;
             if (cacheKey != null && CacheFile.TryRead(cacheKey, out cache)) {
                 reqwest.Headers.TryAddWithoutValidation("If-None-Match", $"{cache.Etag}");
             }
-            using var response = await CHttpClient.SendAsync(reqwest);
+            using var response = await CHttpClient.SendAsync(reqwest, cancellationToken);
             if (cache != null && response.StatusCode == HttpStatusCode.NotModified) {
                 return cache.Content.ToByteArray();
             }
             response.EnsureSuccessStatusCode();
-            var bytes = await response.Content.ReadAsByteArrayAsync();
+            var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
             var tag = response.Headers.ETag;
             if (cacheKey != null && tag != null) {
                 CacheFile.Write(cacheKey, bytes, tag.Tag);
@@ -264,12 +266,12 @@ internal static class Utils {
             field = value;
             if (!value) {
                 _proc?.Terminate(0);
-#if STORE_DATA && !IS_PUBLISHING
+#if STORE_DATA && !PUBLISH_AOT
                 PlayerPropNotify.OnFinish();
-                File.WriteAllText("store_data.json", System.Text.Json.JsonSerializer.Serialize(PlayerStoreNotify.Instance, new System.Text.Json.JsonSerializerOptions {
+                /*File.WriteAllText("store_data.json", JsonSerializer.Serialize(PlayerStoreNotify.Instance, new JsonSerializerOptions {
                     WriteIndented = true,
-                    DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
-                }));
+                    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+                }));*/
 #endif
                 AchievementAllDataNotify.OnFinish();
                 Environment.Exit(0);
@@ -288,6 +290,7 @@ internal static class Utils {
         foreach (var (seed, isOversea) in nativeConf.DispatchKeySeeds) {
             Packet.AddDispatchKey(seed, isOversea);
         }
+        _proc = new GameProcess(exePath);
         Task.Run(() => {
             switch (captureMethod) {
                 case CaptureMethod.Pcap:
@@ -297,11 +300,10 @@ internal static class Utils {
                     PktMon.StartCapture();
                     break;
                 case CaptureMethod.NativeLibrary or CaptureMethod.NativeLibraryLocal:
-                    NativeLibrary.StartCapture(_proc!, methodRva);
+                    NativeLibrary.StartCapture(_proc, methodRva);
                     break;
             }
         }).ContinueWith(task => { if (task.IsFaulted) OnUnhandledException(task.Exception!); });
-        _proc = new GameProcess(exePath);
         if (captureMethod >= CaptureMethod.NativeLibrary) {
             _proc.LoadLibrary(GlobalVars.LibFilePath);
         } else {
@@ -353,8 +355,7 @@ internal static class Utils {
     }
 
     // https://stackoverflow.com/a/76953892
-    private static async Task<Task<TResult>> WhenFirstSuccessful<TResult>(this IEnumerable<Task<TResult>> tasks) {
-        var cts = new CancellationTokenSource();
+    private static async Task<Task<TResult>> WhenFirstSuccessful<TResult>(this IEnumerable<Task<TResult>> tasks, CancellationTokenSource cts) {
         Task<TResult>? selectedTask = null;
         var continuations = tasks
             .TakeWhile(_ => !cts.IsCancellationRequested)

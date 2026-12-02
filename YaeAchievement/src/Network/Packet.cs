@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using Google.Protobuf;
 using Proto;
 using YaeAchievement.Utilities;
 
@@ -80,6 +81,7 @@ internal enum PacketStatus {
     PACKET_TAIL_MAGIC_ERROR = 7,
     PACKET_INVALID_CMD_ID = 8,
     PACKET_BODY_DECOMPRESS_ERROR = 9,
+    PACKET_HEAD_PARSE_ERROR = 10,
 }
 
 [DebuggerDisplay("Length = {Length}")]
@@ -144,16 +146,22 @@ internal sealed class Packet {
             status = PacketStatus.PACKET_TAIL_MAGIC_ERROR;
             return false;
         }
-        _head = PacketHead.Parser.ParseFrom(s.Slice(10, headLength));
-        _body = s.Slice(10 + headLength, (int)bodyLength).ToArray();
+        try {
+            _head = PacketHead.Parser.ParseFrom(s.Slice(10, headLength));
+        } catch (InvalidProtocolBufferException) {
+            status = PacketStatus.PACKET_HEAD_PARSE_ERROR;
+            return false;
+        }
+        var rawBody = s.Slice(10 + headLength, (int)bodyLength).ToArray();
         if (_head.DecompressSize != 0) {
             var expanded = new byte[_head.DecompressSize];
-            if (!Oodle.Decompress(_body, expanded)) {
+            if (!Oodle.Decompress(rawBody, expanded)) {
                 status = PacketStatus.PACKET_BODY_DECOMPRESS_ERROR;
                 return false;
             }
-            _body = expanded;
+            rawBody = expanded;
         }
+        _body = rawBody;
         status = PacketStatus.PACKET_CORRECT;
         header = _head;
         body = _body;
@@ -238,7 +246,7 @@ internal sealed class SessionKey {
                 }
             }
         }
-        throw new InvalidOperationException("Failed to bruteforce session key.");
+        throw new InvalidOperationException("Failed to bruteforce session key, please report this issue to the developer.");
     }
 
 }

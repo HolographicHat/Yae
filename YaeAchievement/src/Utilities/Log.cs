@@ -55,7 +55,11 @@ internal static class Log {
     }
 
     public static void WriteLog(string message, LogLevel level, Exception? ex = null) {
+        #if DEBUG
         var time = DateTimeOffset.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
+        #else
+        var time = DateTimeOffset.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        #endif
         var color = level switch {
             LogLevel.Error or LogLevel.Fatal => "244;67;54",
             LogLevel.Warn  => "255;235;59",
@@ -68,7 +72,7 @@ internal static class Log {
         AnsiConsole.Write($"[{time}][\e[38;2;{color}m{level,5}\e[0m] ");
         AnsiConsole.WriteLine(message);
         if (ex != null) {
-#if IS_PUBLISHING
+#if PUBLISH_AOT
             AnsiConsole.WriteLine(ex.ToString());
 #else
 #pragma warning disable IL3050

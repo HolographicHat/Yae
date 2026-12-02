@@ -1,5 +1,4 @@
-﻿#if STORE_DATA
-using Proto;
+﻿using Proto;
 
 using static YaeAchievement.Parsers.PropType;
 
@@ -117,6 +116,7 @@ public static class PlayerPropNotify {
     }
 
     public static void OnFinish() {
+#if STORE_DATA
         PlayerStoreNotify.Instance.ItemList.AddRange([
             CreateVirtualItem(201, Props[PROP_PLAYER_HCOIN] - Props[PROP_PLAYER_WAIT_SUB_HCOIN]),
             CreateVirtualItem(202, Props[PROP_PLAYER_SCOIN] - Props[PROP_PLAYER_WAIT_SUB_SCOIN]),
@@ -125,6 +125,7 @@ public static class PlayerPropNotify {
             CreateVirtualItem(206, Props[PROP_PLAYER_ROLE_COMBAT_COIN]),
             CreateVirtualItem(207, Props[PROP_PLAYER_MUSIC_GAME_BOOK_COIN]),
         ]);
+#endif
     }
 
     private static Item CreateVirtualItem(uint id, double count) {
@@ -137,4 +138,3 @@ public static class PlayerPropNotify {
     }
 
 }
-#endif

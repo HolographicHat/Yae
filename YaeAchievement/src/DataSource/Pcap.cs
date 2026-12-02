@@ -18,14 +18,15 @@ internal static class Pcap {
 
     public static void StartCapture() {
         foreach (var (i, device) in GetCaptureDevices().Index()) {
-            device.Open();
-            device.OnPacketArrival += OnPacketArrival;
-            device.StartCapture();
             var filePath = $"{GlobalVars.DataPath}/capture_{i}_{DateTimeOffset.Now:yyyy-MM-dd-HH_mm_ss}.pcap";
             var capdev = new CaptureFileWriterDevice(filePath, FileMode.CreateNew);
             capdev.Open();
             CaptureFiles[device.Name] = capdev;
             Native.MoveFileEx(filePath, null, MOVE_FILE_FLAGS.MOVEFILE_DELAY_UNTIL_REBOOT);
+            //
+            device.Open();
+            device.OnPacketArrival += OnPacketArrival;
+            device.StartCapture();
         }
     }
 
@@ -60,7 +61,7 @@ internal static class Pcap {
                     Log.Debug($"Connection {conv:X4} established.");
                     break;
                 case 0x19419494: 
-                    if (Sessions.TryGetValue(conv, out var session)) {
+                    if (Sessions.Remove(conv, out var session)) {
                         session.Terminate();
                     }
                     Log.Debug($"Connection {conv:X4} terminated.");
