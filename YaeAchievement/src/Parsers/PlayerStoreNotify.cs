@@ -55,7 +55,7 @@ public sealed class PlayerStoreNotify {
             }
         } catch (InvalidProtocolBufferException) {
             // ReSharper disable once LocalizableElement
-            AnsiConsole.WriteLine("Parse failed");
+            Log.Error("Parse failed");
             File.WriteAllBytes("store_raw_data.bin", bytes);
             Environment.Exit(0);
         }

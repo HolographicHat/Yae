@@ -1,6 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using Spectre.Console;
+using YaeAchievement.Utilities;
 
 // ReSharper disable CheckNamespace
 
@@ -19,8 +19,7 @@ internal static class BinaryReaderExtensions {
             reader.BaseStream.ReadExactly(result);
             return result;
         } catch (Exception e) when (e is IOException or ArgumentException) {
-            AnsiConsole.WriteLine(App.StreamReadDataFail);
-            Environment.Exit(-1);
+            Log.ErrorAndExit(App.StreamReadDataFail);
             throw new UnreachableException();
         }
     }

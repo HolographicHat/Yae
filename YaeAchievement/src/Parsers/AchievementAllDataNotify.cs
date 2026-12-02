@@ -33,7 +33,7 @@ public sealed class AchievementAllDataNotify {
         var bytes = reader.ReadBytes();
         if (!TryParseFrom(bytes, out _instance)) {
             // ReSharper disable once LocalizableElement
-            AnsiConsole.WriteLine("Parse failed");
+            Log.Error("Parse failed");
             File.WriteAllBytes("achievement_raw_data.bin", bytes);
             Environment.Exit(0);
         }

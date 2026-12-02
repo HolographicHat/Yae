@@ -6,7 +6,6 @@ using Windows.Win32.Foundation;
 using Windows.Win32.System.Diagnostics.ToolHelp;
 using Windows.Win32.System.LibraryLoader;
 using Windows.Win32.System.Threading;
-using Spectre.Console;
 using static Windows.Win32.System.Memory.VIRTUAL_ALLOCATION_TYPE;
 using static Windows.Win32.System.Memory.PAGE_PROTECTION_FLAGS;
 using static Windows.Win32.System.Memory.VIRTUAL_FREE_TYPE;
@@ -126,8 +125,7 @@ internal sealed unsafe class GameProcess {
             Native.CloseHandle(hThread);
         } catch (Win32Exception e) {
             _ = Terminate(0);
-            AnsiConsole.WriteLine(App.LoadLibraryFail, e.Data["api"]!, e.NativeErrorCode, e.Message);
-            Environment.Exit(-1);
+            Log.ErrorAndExit(string.Format(App.LoadLibraryFail, e.Data["api"]!, e.NativeErrorCode, e.Message));
         }
     }
 

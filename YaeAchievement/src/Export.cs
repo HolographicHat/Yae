@@ -49,7 +49,7 @@ public static class Export {
         request.Content = new StringContent(result, Encoding.UTF8, "application/json");
         using var response = Utils.CHttpClient.Send(request);
         if (response.StatusCode != HttpStatusCode.Created) {
-            AnsiConsole.WriteLine(App.ExportToCocogoatFail, response.StatusCode);
+            Log.ErrorAndExit(string.Format(App.ExportToCocogoatFail, response.StatusCode));
             return;
         }
         var responseText = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
@@ -59,7 +59,7 @@ public static class Export {
         AnsiConsole.MarkupLineInterpolated($"[link]{cocogoatUrl}[/]");
         if (Utils.ShellOpen(cocogoatUrl))
         {
-            AnsiConsole.WriteLine(App.ExportToCocogoatSuccess);
+            Log.Info(App.ExportToCocogoatSuccess);
         }
     }
 
@@ -67,9 +67,9 @@ public static class Export {
         if (CheckWinUIAppScheme("hutao")) {
             Utils.CopyToClipboard(UIAFSerializer.Serialize(data));
             Utils.ShellOpen("hutao://achievement/import");
-            AnsiConsole.WriteLine(App.ExportToSnapGenshinSuccess);
+            Log.Info(App.ExportToSnapGenshinSuccess);
         } else {
-            AnsiConsole.WriteLine(App.ExportToSnapGenshinNeedUpdate);
+            Log.Info(App.ExportToSnapGenshinNeedUpdate);
             Utils.ShellOpen("ms-windows-store://pdp/?productid=9PH4NXJ2JN52");
         }
     }
@@ -78,9 +78,9 @@ public static class Export {
         if (CheckWinUIAppScheme("xunkong")) {
             Utils.CopyToClipboard(UIAFSerializer.Serialize(data));
             Utils.ShellOpen("xunkong://import-achievement?caller=YaeAchievement&from=clipboard");
-            AnsiConsole.WriteLine(App.ExportToXunkongSuccess);
+            Log.Info(App.ExportToXunkongSuccess);
         } else {
-            AnsiConsole.WriteLine(App.ExportToXunkongNeedUpdate);
+            Log.Info(App.ExportToXunkongNeedUpdate);
             Utils.ShellOpen("ms-windows-store://pdp/?productid=9N2SVG0JMT12");
         }
     }
@@ -89,9 +89,9 @@ public static class Export {
         if (Process.GetProcessesByName("TeyvatGuide").Length != 0) {
             Utils.CopyToClipboard(UIAFSerializer.Serialize(data));
             Utils.ShellOpen("teyvatguide://import_uiaf?app=Yae");
-            AnsiConsole.WriteLine(App.ExportToTauriSuccess);
+            Log.Info(App.ExportToTauriSuccess);
         } else {
-            AnsiConsole.WriteLine(App.ExportToTauriFail);
+            Log.Info(App.ExportToTauriFail);
             Utils.ShellOpen("ms-windows-store://pdp/?productid=9NLBNNNBNSJN");
         }
     }
@@ -100,21 +100,21 @@ public static class Export {
     private static void ToUIAFJson(AchievementAllDataNotify data) {
         var path = Path.GetFullPath($"uiaf-{DateTime.Now:yyyyMMddHHmmss}.json");
         if (TryWriteToFile(path, UIAFSerializer.Serialize(data))) {
-            AnsiConsole.WriteLine(App.ExportToFileSuccess, path);
+            Log.Info(string.Format(App.ExportToFileSuccess, path));
         }
     }
 
     private static void ToPaimon(AchievementAllDataNotify data) {
         var path = Path.GetFullPath($"export-{DateTime.Now:yyyyMMddHHmmss}-paimon.json");
         if (TryWriteToFile(path, PaimonSerializer.Serialize(data))) {
-            AnsiConsole.WriteLine(App.ExportToFileSuccess, path);
+            Log.Info(string.Format(App.ExportToFileSuccess, path));
         }
     }
 
     private static void ToSeelie(AchievementAllDataNotify data) {
         var path = Path.GetFullPath($"export-{DateTime.Now:yyyyMMddHHmmss}-seelie.json");
         if (TryWriteToFile(path, SeelieSerializer.Serialize(data))) {
-            AnsiConsole.WriteLine(App.ExportToFileSuccess, path);
+            Log.Info(string.Format(App.ExportToFileSuccess, path));
         }
     }
 
@@ -125,7 +125,7 @@ public static class Export {
         foreach (var ach in data.AchievementList.OrderBy(a => a.Id)) {
             if (UnusedAchievement.Contains(ach.Id)) continue;
             if (!info.Items.TryGetValue(ach.Id, out var achInfo) || achInfo == null) {
-                AnsiConsole.WriteLine($@"Unable to find {ach.Id} in metadata.");
+                Log.Warn($@"Unable to find {ach.Id} in metadata.");
                 continue;
             }
             var finishAt = "";
@@ -164,10 +164,10 @@ public static class Export {
                     sw.WriteLine();
                 }
             }
-            AnsiConsole.WriteLine(App.ExportToFileSuccess, path);
+            Log.Info(string.Format(App.ExportToFileSuccess, path));
             Process.Start("explorer.exe", $"{Path.GetDirectoryName(path)}");
         } catch (UnauthorizedAccessException) {
-            AnsiConsole.WriteLine(App.NoWritePermission, path);
+            Log.Error(string.Format(App.NoWritePermission, path));
         }
     }
 
@@ -175,7 +175,7 @@ public static class Export {
         var path = Path.GetFullPath($"export-{DateTime.Now:yyyyMMddHHmmss}-raw.json");
         var text = AchievementRawDataSerializer.Serialize(data);
         if (TryWriteToFile(path, text)) {
-            AnsiConsole.WriteLine(App.ExportToFileSuccess, path);
+            Log.Info(string.Format(App.ExportToFileSuccess, path));
         }
     }
 
@@ -198,7 +198,7 @@ public static class Export {
 
     public static int PrintMsgAndReturnErrCode(this Win32Exception ex, string msg) {
         // ReSharper disable once LocalizableElement
-        AnsiConsole.WriteLine($"{msg}: {ex.Message}");
+        Log.Error($"{msg}: {ex.Message}");
         return ex.NativeErrorCode;
     }
 
@@ -207,7 +207,7 @@ public static class Export {
             File.WriteAllText(path, contents);
             return true;
         } catch (UnauthorizedAccessException) {
-            AnsiConsole.WriteLine(App.NoWritePermission, path);
+            Log.Error(string.Format(App.NoWritePermission, path));
             return false;
         }
     }

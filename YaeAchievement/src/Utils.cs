@@ -55,7 +55,7 @@ public static class Utils {
             transaction.Finish();
             return data;
         } catch (Exception e) when (e is SocketException or TaskCanceledException or HttpRequestException) {
-            AnsiConsole.WriteLine(App.NetworkError, e.Message);
+            Log.Error(string.Format(App.NetworkError, e.Message));
         }
         transaction.Finish();
         Environment.Exit(-1);
@@ -165,8 +165,8 @@ public static class Utils {
             var versionData = await StartSpinnerAsync(App.UpdateChecking, _ => GetBucketFile("schicksal/version"));
             var versionInfo = _updateInfo = UpdateInfo.Parser.ParseFrom(versionData)!;
             if (GlobalVars.AppVersionCode < versionInfo.VersionCode) {
-                AnsiConsole.WriteLine(App.UpdateNewVersion, GlobalVars.AppVersionName, versionInfo.VersionName);
-                AnsiConsole.WriteLine(App.UpdateDescription, versionInfo.Description);
+                Log.Info(string.Format(App.UpdateNewVersion, GlobalVars.AppVersionName, versionInfo.VersionName));
+                Log.Info(string.Format(App.UpdateDescription, versionInfo.Description));
                 if (versionInfo.EnableAutoUpdate) {
                     var newBin = await StartSpinnerAsync(App.UpdateDownloading, _ => GetBucketFile(versionInfo.PackageLink));
                     var tmpPath = Path.GetTempFileName();
@@ -194,9 +194,8 @@ public static class Utils {
             }
         } catch (IOException e) when ((uint) e.HResult == 0x80070020) { // ERROR_SHARING_VIOLATION
             // The process cannot access the file '{0}' because it is being used by another process.
-            AnsiConsole.WriteLine(e.Message);
-            AnsiConsole.WriteLine("文件被其它程序占用，请 重启电脑 或 解除文件占用 后重试。");
-            Environment.Exit(-1);
+            Log.Error(e.Message);
+            Log.ErrorAndExit("文件被其它程序占用，请 重启电脑 或 解除文件占用 后重试。");
         }
     }
 
@@ -221,7 +220,7 @@ public static class Utils {
         AppDomain.CurrentDomain.ProcessExit += (_, _) => {
             _proc?.Terminate(0);
             if (GlobalVars.PauseOnExit) {
-                AnsiConsole.WriteLine(App.PressKeyToExit);
+                Log.Info(App.PressKeyToExit);
                 Console.ReadKey();
             }
         };
@@ -235,16 +234,16 @@ public static class Utils {
         SentrySdk.CaptureException(ex);
         switch (ex) {
             case ApplicationException ex1:
-                AnsiConsole.WriteLine(ex1.Message);
+                Log.Error(ex1.Message);
                 break;
             case SocketException ex2:
-                AnsiConsole.WriteLine(App.ExceptionNetwork, nameof(SocketException), ex2.Message);
+                Log.Error(string.Format(App.ExceptionNetwork, nameof(SocketException), ex2.Message));
                 break;
             case HttpRequestException ex3:
-                AnsiConsole.WriteLine(App.ExceptionNetwork, nameof(HttpRequestException), ex3.Message);
+                Log.Error(string.Format(App.ExceptionNetwork, nameof(HttpRequestException), ex3.Message));
                 break;
             default:
-                AnsiConsole.WriteLine(ex.ToString());
+                Log.Error("", ex);
                 break;
         }
         Environment.Exit(-1);
@@ -257,8 +256,7 @@ public static class Utils {
         var hash = GetGameHash(exePath);
         var nativeConf = GlobalVars.AchievementInfo.NativeConfig;
         if (!nativeConf.MethodRva.TryGetValue(hash, out var methodRva)) {
-            AnsiConsole.WriteLine($"No match config {exePath} {hash:X8}");
-            Environment.Exit(0);
+            Log.ErrorAndExit($"No match config {exePath} {hash:X8}");
             return;
         }
         Task.Run(() => {
@@ -329,7 +327,7 @@ public static class Utils {
                 Environment.Exit(114514);
             }
         };
-        AnsiConsole.WriteLine(App.GameLoading, _proc.Id);
+        Log.Info(string.Format(App.GameLoading, _proc.Id));
     }
 
     public static uint GetGameHash(string exePath) {

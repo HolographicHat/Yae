@@ -17,7 +17,7 @@ internal static class Program {
         AnsiConsole.WriteLine(@"----------------------------------------------------");
 
         if (!new Mutex(true, @"Global\YaeMiku~uwu").WaitOne(0, false)) {
-            AnsiConsole.WriteLine(App.AnotherInstance);
+            Log.Error(App.AnotherInstance);
             Environment.Exit(302);
         }
         SentrySdk.Init(options => {
@@ -41,8 +41,7 @@ internal static class Program {
         InstallExceptionHook();
 
         if (GetGameProcess() != null) {
-            AnsiConsole.WriteLine(App.GenshinIsRunning, 0);
-            Environment.Exit(-1);
+            Log.ErrorAndExit(string.Format(App.GenshinIsRunning, 0));
         }
 
         await CheckUpdate(ToBooleanOrDefault(args.ElementAtOrDefault(2)));
