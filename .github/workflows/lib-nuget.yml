@@ -40,5 +40,5 @@ jobs:
     - name: Upload nuget package
       uses: actions/upload-artifact@v4
       with:
-        name: nupkg
-        path: YaeAchievementLib\bin\Release\*.nupkg
+        name: release
+        path: YaeAchievementLib\bin\Release
