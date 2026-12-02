@@ -18,8 +18,8 @@ public static class GlobalVars {
     public static readonly string CachePath = Path.Combine(DataPath, "cache");
     public static readonly string LibFilePath = Path.Combine(DataPath, "YaeAchievement.dll");
 
-    public const uint   AppVersionCode = 251;
-    public const string AppVersionName = "5.9.0";
+    public const uint   AppVersionCode = 252;
+    public const string AppVersionName = "5.9.1";
 
     public const string PipeName = "YaeAchievementPipe";
 

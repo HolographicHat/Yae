@@ -51,7 +51,7 @@
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
-        <PackageReference Include="Sentry" Version="7.1.0" Condition="$(DefineConstants.Contains('ENABLE_SENTRY'))" />
+        <PackageReference Include="Sentry" Version="7.1.0" Condition="$(DefineConstants.Contains('ENABLE_SENTRY'))"/>
         <PackageReference Include="System.CommandLine" Version="3.0.0"/>
     </ItemGroup>
 
@@ -62,7 +62,6 @@
         </EmbeddedResource>
         <None Remove="res\updater.exe"/>
         <EmbeddedResource Include="res\updater.exe" LogicalName="updater"/>
-        <None Remove="msbuild.binlog" />
     </ItemGroup>
 
     <ItemGroup>

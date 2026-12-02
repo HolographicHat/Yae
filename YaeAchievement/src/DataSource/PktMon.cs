@@ -79,7 +79,7 @@ internal static unsafe partial class PktMon {
                     UserContext = GCHandle.ToIntPtr(_context),
                     EventCallback = &OnStreamEvent,
                     DataCallback = &OnPacketData,
-                    BufferSizeMultiplier = 4,
+                    BufferSizeMultiplier = 10,
                     TruncationSize = MaxPacketSize,
                 };
                 CheckResult(PacketMonitorCreateRealtimeStream(_handle, &config, out _stream), "PacketMonitorCreateRealtimeStream");
