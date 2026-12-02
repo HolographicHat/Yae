@@ -34,6 +34,7 @@ message NativeLibConfig {
     uint32 store_cmd_id = 1;
     uint32 achievement_cmd_id = 2;
     map<uint32, MethodRvaConfig> method_rva = 10;
+    map<uint64, bool> dispatch_key_seeds = 11;
 }
 
 message AchievementInfo {

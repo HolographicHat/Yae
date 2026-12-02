@@ -1,4 +1,5 @@
-﻿using Proto;
+﻿#if STORE_DATA
+using Proto;
 
 using static YaeAchievement.Parsers.PropType;
 
@@ -136,3 +137,4 @@ public static class PlayerPropNotify {
     }
 
 }
+#endif

@@ -24,16 +24,27 @@ internal static class BinaryReaderExtensions {
         }
     }
 
+    public static unsafe T UnsafeRead<T>(this BinaryReader reader) where T : unmanaged {
+        Unsafe.SkipInit(out T value);
+        var buf = new Span<byte>(&value, sizeof(T));
+        reader.ReadExactly(buf);
+        return value;
+    }
+
 }
 
 [EditorBrowsable(EditorBrowsableState.Never)]
 internal static class CodedInputStreamExtensions {
 
-    [UnsafeAccessor(UnsafeAccessorKind.Method)]
-    private static extern byte[] ReadRawBytes(CodedInputStream stream, int size);
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "ReadRawBytes")]
+    private static extern byte[] ReadRawBytesImpl(CodedInputStream stream, int size);
+
+    public static byte[] ReadRawBytes(this CodedInputStream stream, int size) {
+        return ReadRawBytesImpl(stream, size);
+    }
 
     public static CodedInputStream ReadLengthDelimitedAsStream(this CodedInputStream stream) {
-        return new CodedInputStream(ReadRawBytes(stream, stream.ReadLength()));
+        return new CodedInputStream(ReadRawBytesImpl(stream, stream.ReadLength()));
     }
 
 }

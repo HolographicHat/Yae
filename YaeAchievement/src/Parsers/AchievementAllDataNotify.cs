@@ -29,8 +29,7 @@ public sealed class AchievementAllDataNotify {
 
     private static AchievementAllDataNotify? _instance;
 
-    public static bool OnReceive(BinaryReader reader) {
-        var bytes = reader.ReadBytes();
+    public static bool OnReceive(byte[] bytes) {
         if (!TryParseFrom(bytes, out _instance)) {
             // ReSharper disable once LocalizableElement
             Log.Error("Parse failed");

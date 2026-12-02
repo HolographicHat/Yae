@@ -1,7 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Globalization;
 using System.IO.Compression;
-using System.IO.Pipes;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
@@ -13,12 +12,22 @@ using Windows.Win32.System.Memory;
 using Windows.Win32.System.Ole;
 using Proto;
 using Spectre.Console;
+using YaeAchievement.DataSource;
+using YaeAchievement.Network;
 using YaeAchievement.Parsers;
 using YaeAchievement.Utilities;
 
 namespace YaeAchievement;
 
-public static class Utils {
+internal enum CaptureMethod {
+    None,
+    Pcap,
+    PktMon,
+    NativeLibrary,
+    NativeLibraryLocal,
+}
+
+internal static class Utils {
 
     public static HttpClient CHttpClient { get; } = new (new SentryHttpMessageHandler(new HttpClientHandler {
         AutomaticDecompression = DecompressionMethods.Brotli | DecompressionMethods.GZip
@@ -160,7 +169,7 @@ public static class Utils {
         return AnsiConsole.Status().Spinner(Spinner.Known.SimpleDotsScrolling).StartAsync(status, func);
     }
 
-    public static async Task CheckUpdate(bool useLocalLib) {
+    public static async Task CheckUpdate(bool downloadLib) {
         try {
             var versionData = await StartSpinnerAsync(App.UpdateChecking, _ => GetBucketFile("schicksal/version"));
             var versionInfo = _updateInfo = UpdateInfo.Parser.ParseFrom(versionData)!;
@@ -188,9 +197,9 @@ public static class Utils {
                     Environment.Exit(0);
                 }
             }
-            if (versionInfo.EnableLibDownload && !useLocalLib) {
+            if (versionInfo.EnableLibDownload && downloadLib) {
                 var data = await GetBucketFile("schicksal/lic.dll");
-                await File.WriteAllBytesAsync(GlobalVars.LibFilePath, data); // 要求重启电脑
+                await File.WriteAllBytesAsync(GlobalVars.LibFilePath, data);
             }
         } catch (IOException e) when ((uint) e.HResult == 0x80070020) { // ERROR_SHARING_VIOLATION
             // The process cannot access the file '{0}' because it is being used by another process.
@@ -249,81 +258,59 @@ public static class Utils {
         Environment.Exit(-1);
     }
 
-    private static bool _isUnexpectedExit = true;
+    public static bool IsUnexpectedExit {
+        get;
+        set {
+            field = value;
+            if (!value) {
+                _proc?.Terminate(0);
+#if STORE_DATA && !IS_PUBLISHING
+                PlayerPropNotify.OnFinish();
+                File.WriteAllText("store_data.json", System.Text.Json.JsonSerializer.Serialize(PlayerStoreNotify.Instance, new System.Text.Json.JsonSerializerOptions {
+                    WriteIndented = true,
+                    DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+                }));
+#endif
+                AchievementAllDataNotify.OnFinish();
+                Environment.Exit(0);
+            }
+        }
+    } = true;
 
     // ReSharper disable once UnusedMethodReturnValue.Global
-    public static void StartAndWaitResult(string exePath, Action onFinish) {
+    public static void StartAndWaitResult(CaptureMethod captureMethod, string exePath) {
         var hash = GetGameHash(exePath);
         var nativeConf = GlobalVars.AchievementInfo.NativeConfig;
         if (!nativeConf.MethodRva.TryGetValue(hash, out var methodRva)) {
             Log.ErrorAndExit($"No match config {exePath} {hash:X8}");
             return;
         }
+        foreach (var (seed, isOversea) in nativeConf.DispatchKeySeeds) {
+            Packet.AddDispatchKey(seed, isOversea);
+        }
         Task.Run(() => {
-            try {
-                using var stream = new NamedPipeServerStream(GlobalVars.PipeName);
-                using var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, true);
-                using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true);
-                stream.WaitForConnection();
-                int type;
-                while ((type = stream.ReadByte()) != -1) {
-                    switch (type) {
-                        case 0x03:
-                            writer.Write(PlayerPropNotify.OnReceive(reader));
-                            break;
-                        case 0x04:
-                            var cmdId = reader.ReadUInt16();
-                            if (cmdId == nativeConf.AchievementCmdId) {
-                                writer.Write(AchievementAllDataNotify.OnReceive(reader));
-                                break;
-                            }
-                            if (cmdId == nativeConf.StoreCmdId) {
-                                writer.Write(PlayerStoreNotify.OnReceive(reader));
-                                break;
-                            }
-                            writer.Write(true);
-                            break;
-                        case 0xFA:
-                            writer.Write(nativeConf.AchievementCmdId);
-                            writer.Write(nativeConf.StoreCmdId);
-                            writer.Write(uint.MaxValue); // EOF
-                            break;
-                        case 0xFB:
-                            foreach (var propType in PlayerPropNotify.Props.Keys) {
-                                writer.Write((int) propType);
-                            }
-                            writer.Write(uint.MaxValue); // EOF
-                            break;
-                        case 0xFD:
-                            writer.Write(methodRva.DoCmd);
-                            writer.Write(methodRva.UpdateNormalProp);
-                            writer.Write(methodRva.NewString);
-                            writer.Write(methodRva.FindGameObject);
-                            writer.Write(methodRva.EventSystemUpdate);
-                            writer.Write(methodRva.SimulatePointerClick);
-                            writer.Write(methodRva.ToInt32);
-                            writer.Write(methodRva.TcpStatePtr);
-                            writer.Write(methodRva.SharedInfoPtr);
-                            writer.Write(methodRva.Decompress);
-                            break;
-                        case 0xFE:
-                            _proc!.ResumeMainThread();
-                            break;
-                        case 0xFF:
-                            _isUnexpectedExit = false;
-                            writer.Write(true);
-                            onFinish();
-                            return;
-                    }
-                }
-            } catch (IOException e) when (e.Message == "Pipe is broken.") { } // SR.IO_PipeBroken
+            switch (captureMethod) {
+                case CaptureMethod.Pcap:
+                    Pcap.StartCapture();
+                    break;
+                case CaptureMethod.PktMon:
+                    PktMon.StartCapture();
+                    break;
+                case CaptureMethod.NativeLibrary or CaptureMethod.NativeLibraryLocal:
+                    NativeLibrary.StartCapture(_proc!, methodRva);
+                    break;
+            }
         }).ContinueWith(task => { if (task.IsFaulted) OnUnhandledException(task.Exception!); });
         _proc = new GameProcess(exePath);
-        _proc.LoadLibrary(GlobalVars.LibFilePath);
+        if (captureMethod >= CaptureMethod.NativeLibrary) {
+            _proc.LoadLibrary(GlobalVars.LibFilePath);
+        } else {
+            _proc.ResumeMainThread();
+        }
         _proc.OnExit += () => {
-            if (_isUnexpectedExit) {
+            if (IsUnexpectedExit) {
                 _proc = null;
-                AnsiConsole.WriteLine(App.GameProcessExit);
+                Log.Warn(App.GameProcessExit);
                 Environment.Exit(114514);
             }
         };

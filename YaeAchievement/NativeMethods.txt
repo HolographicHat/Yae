@@ -22,6 +22,7 @@ WaitForSingleObject
 GetCurrentConsoleFontEx
 CreateToolhelp32Snapshot
 GetConsoleWindow
+MoveFileEx
 
 // psapi
 GetModuleFileNameEx

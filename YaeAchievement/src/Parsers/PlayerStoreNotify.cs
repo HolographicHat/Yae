@@ -1,4 +1,5 @@
-﻿using Google.Protobuf;
+﻿#if STORE_DATA
+using Google.Protobuf;
 using Proto;
 using Spectre.Console;
 
@@ -19,8 +20,7 @@ public sealed class PlayerStoreNotify {
 
     public static PlayerStoreNotify Instance { get; } = new ();
 
-    public static bool OnReceive(BinaryReader reader) {
-        var bytes = reader.ReadBytes();
+    public static bool OnReceive(byte[] bytes) {
         Instance.ParseFrom(bytes);
         return true;
     }
@@ -62,3 +62,4 @@ public sealed class PlayerStoreNotify {
     }
 
 }
+#endif

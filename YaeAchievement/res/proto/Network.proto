@@ -1,0 +1,8 @@
+﻿syntax = "proto3";
+
+option csharp_namespace = "Proto";
+
+message PacketHead {
+  uint64 sent_ms = 6;
+  uint32 decompress_size = 8;
+}

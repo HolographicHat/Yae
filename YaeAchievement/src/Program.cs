@@ -1,4 +1,5 @@
-﻿using System.Runtime.CompilerServices;
+﻿using System.CommandLine;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Spectre.Console;
 using YaeAchievement.Parsers;
@@ -16,6 +17,39 @@ internal static class Program {
         AnsiConsole.WriteLine(@"https://github.com/HolographicHat/YaeAchievement");
         AnsiConsole.WriteLine(@"----------------------------------------------------");
 
+        var gameFileOption = new Option<FileInfo>("--game") {
+            Description = "The path to the game executable file.",
+        };
+        var exportTargetOption = new Option<int>("--target") {
+            Description = "The target platform for exporting data.",
+        };
+        var captureMethodOption = new Option<CaptureMethod>("--capture") {
+            Description = "The method to capture data.",
+        };
+        var rootCommand = new RootCommand {
+            Options = {
+                gameFileOption,
+                exportTargetOption,
+                captureMethodOption,
+            },
+        };
+        rootCommand.SetAction(async parseResult => {
+            if (parseResult.Errors.Count != 0) {
+                foreach (var error in parseResult.Errors) {
+                    await Console.Error.WriteLineAsync(error.Message);
+                }
+                return;
+            }
+            var gamePath = parseResult.GetValue(gameFileOption)?.FullName;
+            int? exportTarget = parseResult.GetValue(exportTargetOption);
+            var captureMethod = parseResult.GetValue(captureMethodOption);
+            captureMethod = captureMethod == CaptureMethod.None ? CaptureMethod.Pcap : captureMethod;
+            await YaeMain(gamePath ?? "auto", exportTarget ?? 114514, captureMethod);
+        });
+        await rootCommand.Parse(args).InvokeAsync();
+    }
+
+    private static async Task YaeMain(string gamePath, int exportTarget, CaptureMethod captureMethod) {
         if (!new Mutex(true, @"Global\YaeMiku~uwu").WaitOne(0, false)) {
             Log.Error(App.AnotherInstance);
             Environment.Exit(302);
@@ -44,10 +78,10 @@ internal static class Program {
             Log.ErrorAndExit(string.Format(App.GenshinIsRunning, 0));
         }
 
-        await CheckUpdate(ToBooleanOrDefault(args.ElementAtOrDefault(2)));
+        await CheckUpdate(captureMethod == CaptureMethod.NativeLibrary);
 
-        AppConfig.Load(args.ElementAtOrDefault(0) ?? "auto");
-        Export.ExportTo = ToIntOrDefault(args.ElementAtOrDefault(1), 114514);
+        AppConfig.Load(gamePath);
+        Export.ExportTo = exportTarget;
 
         AchievementAllDataNotify? data = null;
         try {
@@ -65,18 +99,7 @@ internal static class Program {
                 return;
             }
         }
-
-        StartAndWaitResult(AppConfig.GamePath, () => {
-#if STORE_DATA && !IS_PUBLISHING
-            PlayerPropNotify.OnFinish();
-            File.WriteAllText("store_data.json", System.Text.Json.JsonSerializer.Serialize(PlayerStoreNotify.Instance, new System.Text.Json.JsonSerializerOptions {
-                WriteIndented = true,
-                DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
-            }));
-#endif
-            AchievementAllDataNotify.OnFinish();
-            Environment.Exit(0);
-        });
+        StartAndWaitResult(captureMethod, AppConfig.GamePath);
         SpinWait.SpinUntil(() => false);
     }
 
