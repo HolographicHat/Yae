@@ -34,3 +34,11 @@ EmptyClipboard
 SetClipboardData
 
 CLIPBOARD_FORMAT
+
+// ETW (legacy PktMon)
+StartTrace
+ControlTrace
+EnableTraceEx2
+OpenTrace
+ProcessTrace
+CloseTrace
