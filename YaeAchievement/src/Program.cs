@@ -68,7 +68,7 @@ internal static class Program {
             options.Dsn = File.Exists($"{GlobalVars.DataPath}/DISABLE_TELEMETRY")
                 ? ""
                 : "https://92f11b64b0ef52cabc94f21df0428f5b@sentry.snapgenshin.cn/9";
-#if DEBUG
+#if DEBUG && false
             options.Debug = true;
 #endif
             options.TracesSampleRate = 1.0;

@@ -7,8 +7,8 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <TargetFramework>net11.0-windows</TargetFramework>
-        <FileVersion>5.8.0</FileVersion>
-        <AssemblyVersion>5.8.0</AssemblyVersion>
+        <FileVersion>5.9.0</FileVersion>
+        <AssemblyVersion>5.9.0</AssemblyVersion>
         <ApplicationIcon>res\icon.ico</ApplicationIcon>
         <ApplicationManifest>res\app.manifest</ApplicationManifest>
         <DefineConstants>$(DefineConstants);ENABLE_SENTRY</DefineConstants>
@@ -62,6 +62,7 @@
         </EmbeddedResource>
         <None Remove="res\updater.exe"/>
         <EmbeddedResource Include="res\updater.exe" LogicalName="updater"/>
+        <None Remove="msbuild.binlog" />
     </ItemGroup>
 
     <ItemGroup>
