@@ -4,6 +4,9 @@ namespace YaeAchievement.DataSource;
 
 internal static unsafe partial class PktMon {
 
+    // PACKETMONITOR_MAX_NAME_LENGTH in the version 1.0 PktMon ABI.
+    private const int MaxFilterNameLength = 64;
+
     // ABI definitions from Microsoft's Packet Monitor reference:
     // https://learn.microsoft.com/windows/win32/pktmon/pktmon-reference
     [StructLayout(LayoutKind.Sequential)]
@@ -44,7 +47,7 @@ internal static unsafe partial class PktMon {
 
     [StructLayout(LayoutKind.Sequential)]
     private struct ProtocolConstraint {
-        public fixed char Name[256];
+        public fixed char Name[MaxFilterNameLength];
         public uint IsPresent;
         public fixed byte Mac1[6], Mac2[6];
         public ushort VlanId, EtherType, Dscp;

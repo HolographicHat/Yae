@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -16,8 +15,9 @@ internal static unsafe partial class PktMon {
     // capture or replace filters installed by another application.
     private sealed class LegacyCapture(CaptureSession owner) : IDisposable {
 
+        private const string FilterNamePrefix = "Yae-";
         private readonly string _name = $"YaeAchievement-PktMon-{Environment.ProcessId}-{Guid.NewGuid():N}";
-        private readonly string _filterPrefix = $"Yae-{Guid.NewGuid():N}-";
+        private readonly string _filterPrefix = $"{FilterNamePrefix}{Guid.NewGuid():N}-";
         private ulong _trace;
         private PROCESSTRACE_HANDLE _reader = new(ulong.MaxValue);
         private EVENT_TRACE_PROPERTIES* _properties;
@@ -33,12 +33,7 @@ internal static unsafe partial class PktMon {
             if (status.Active != 0) {
                 throw new InvalidOperationException("The global PktMon capture is already in use.");
             }
-            uint filterCount = 0;
-            var result = PktmonGetFilterList(null, &filterCount);
-            if (result != 122) CheckLegacyResult(result, "PktmonGetFilterList");
-            if (filterCount != 0) {
-                throw new InvalidOperationException("PktMon already has global filters. Remove them before starting this capture.");
-            }
+            RemoveStaleFilters();
 
             var size = (uint) (sizeof(EVENT_TRACE_PROPERTIES) + (_name.Length + 1) * sizeof(char));
             _properties = (EVENT_TRACE_PROPERTIES*) NativeMemory.AllocZeroed(size);
@@ -49,7 +44,7 @@ internal static unsafe partial class PktMon {
             _properties->BufferSize = 64; // KB per ETW buffer
             _properties->MinimumBuffers = 8;
             _properties->MaximumBuffers = 64;
-            _properties->LogFileMode = 0x00000100; // EVENT_TRACE_REAL_TIME_MODE
+            _properties->LogFileMode = 0x00000100 | 0x08000000; // REAL_TIME | INDEPENDENT_SESSION
             _properties->FlushTimer = 1;
             _properties->LoggerNameOffset = (uint) sizeof(EVENT_TRACE_PROPERTIES);
             fixed (char* name = _name) {
@@ -91,6 +86,34 @@ internal static unsafe partial class PktMon {
             CheckLegacyResult(PktmonStart(&options, null), "PktmonStart");
             _started = true;
             Log.Debug("Using the legacy PktMon API with a real-time ETW consumer.");
+        }
+
+        private static void RemoveStaleFilters() {
+            uint count = 0;
+            var result = PktmonGetFilterList(null, &count);
+            if (result != 122) CheckLegacyResult(result, "PktmonGetFilterList");
+            if (count == 0) return;
+
+            var filters = new LegacyFilter[count];
+            fixed (LegacyFilter* list = filters) {
+                CheckLegacyResult(PktmonGetFilterList(list, &count), "PktmonGetFilterList");
+            }
+            foreach (var filter in filters.AsSpan(0, checked((int) count))) {
+                if (!IsYaeFilter(filter)) {
+                    throw new InvalidOperationException("PktMon has global filters from another application. Remove them before starting this capture.");
+                }
+            }
+            // The legacy API can only remove the entire list.
+            if (count != 0) CheckLegacyResult(PktmonRemoveAllFilters(), "PktmonRemoveAllFilters");
+        }
+
+        private static bool IsYaeFilter(LegacyFilter filter) {
+            if (filter.TransportProtocol != 17 || filter.Port1 is not (22101 or 22102)) return false;
+            const int guidLength = 32; // Guid format N
+            var name = new ReadOnlySpan<char>(filter.Name, 64);
+            return name.StartsWith(FilterNamePrefix, StringComparison.Ordinal) &&
+                   Guid.TryParseExact(name.Slice(FilterNamePrefix.Length, guidLength), "N", out _) &&
+                   name[(FilterNamePrefix.Length + guidLength)..].StartsWith($"-{filter.Port1}\0", StringComparison.Ordinal);
         }
 
         private void ProcessEvents() {
@@ -150,30 +173,37 @@ internal static unsafe partial class PktMon {
         public void EnqueueLegacy(EVENT_RECORD* record) {
             if (_stopping || _failure != null || record->EventHeader.ProviderId != LegacyProvider ||
                 record->EventHeader.EventDescriptor.Id != 160) return;
-            if (record->EventHeader.EventDescriptor.Version != 0) {
-                throw new InvalidDataException("Unsupported legacy PktMon packet event version.");
-            }
-            // ETW serializes manifest fields consecutively; this header is packed,
-            // unlike the aligned StreamMetadata structure used by the modern API.
-            var data = new ReadOnlySpan<byte>(record->UserData, record->UserDataLength);
-            if (data.Length < 34) throw new InvalidDataException("Truncated PktMon ETW event header.");
-            var originalSize = BinaryPrimitives.ReadUInt16LittleEndian(data[30..]);
-            var loggedSize = BinaryPrimitives.ReadUInt16LittleEndian(data[32..]);
-            if (loggedSize > data.Length - 34) throw new InvalidDataException("Truncated PktMon ETW packet data.");
-            if (originalSize != loggedSize || loggedSize > MaxPacketSize) return;
+            // TDH resolves each property against the installed manifest and the event version.
+            var loggedSize = ReadEventNumber(record, "LoggedPayloadSize");
+            if (loggedSize is 0 or > MaxPacketSize || loggedSize != ReadEventNumber(record, "OriginalPayloadSize")) return;
+            if (loggedSize > record->UserDataLength) throw new InvalidDataException("Truncated PktMon ETW packet data.");
+            if (ReadEventNumber(record, "DropReason") != 0) return;
             var metadata = new StreamMetadata {
-                PktGroupId = BinaryPrimitives.ReadUInt64LittleEndian(data),
-                PktCount = BinaryPrimitives.ReadUInt16LittleEndian(data[8..]),
-                AppearanceCount = BinaryPrimitives.ReadUInt16LittleEndian(data[10..]),
-                DirectionName = BinaryPrimitives.ReadUInt16LittleEndian(data[12..]),
-                PacketType = BinaryPrimitives.ReadUInt16LittleEndian(data[14..]),
-                ComponentId = BinaryPrimitives.ReadUInt16LittleEndian(data[16..]),
-                EdgeId = BinaryPrimitives.ReadUInt16LittleEndian(data[18..]),
-                DropReason = BinaryPrimitives.ReadUInt32LittleEndian(data[22..]),
-                DropLocation = BinaryPrimitives.ReadUInt32LittleEndian(data[26..]),
+                PktGroupId = ReadEventNumber(record, "PktGroupId"),
+                PktCount = checked((ushort) ReadEventNumber(record, "PktNumber")),
+                PacketType = checked((ushort) ReadEventNumber(record, "PacketType")),
                 TimeStamp = record->EventHeader.TimeStamp,
             };
-            QueuePacket(metadata, data.Slice(34, loggedSize));
+            var data = new byte[(int) loggedSize];
+            fixed (byte* payload = data) {
+                ReadEventProperty(record, "Payload", payload, (uint) data.Length);
+            }
+            QueuePacket(metadata, data);
+        }
+    }
+
+    private static ulong ReadEventNumber(EVENT_RECORD* record, string name) {
+        // TDH copies the manifest's integer width into the low bytes on Windows.
+        ulong value = 0;
+        ReadEventProperty(record, name, (byte*) &value, sizeof(ulong));
+        return value;
+    }
+
+    private static void ReadEventProperty(EVENT_RECORD* record, string name, byte* buffer, uint size) {
+        fixed (char* propertyName = name) {
+            var property = new PROPERTY_DATA_DESCRIPTOR { PropertyName = (ulong) propertyName, ArrayIndex = uint.MaxValue };
+            var result = Native.TdhGetProperty(record, 0, null, 1, &property, size, buffer);
+            if (result != 0) CheckLegacyResult(result, $"TdhGetProperty({name})");
         }
     }
 

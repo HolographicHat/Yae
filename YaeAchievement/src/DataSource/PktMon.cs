@@ -30,7 +30,7 @@ internal static unsafe partial class PktMon {
             capture.ProcessPackets();
         } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) {
             throw new PlatformNotSupportedException(
-                "This Windows version does not support the PktMon real-time API. Use --capture Pcap instead.", ex);
+                "The required Windows PktMon API is unavailable. Use --capture Pcap instead.", ex);
         } finally {
             capture.Dispose();
             AppDomain.CurrentDomain.ProcessExit -= onExit;
@@ -38,13 +38,22 @@ internal static unsafe partial class PktMon {
         }
     }
 
-    private sealed record CapturedPacket(StreamMetadata Metadata, byte[] Data);
+    private sealed record CapturedPacket(StreamMetadata Metadata, byte[] Data) {
+        private static readonly long UnixEpochFileTime = DateTime.UnixEpoch.ToFileTimeUtc();
+        private const long MaxPcapTicks = (uint.MaxValue + 1L) * TimeSpan.TicksPerSecond - 1;
+
+        // Classic PCAP stores unsigned Unix seconds. Fall back at receipt so queue delays don't skew the time.
+        public long UnixTimeTicks { get; } =
+            Metadata.TimeStamp >= UnixEpochFileTime && Metadata.TimeStamp <= UnixEpochFileTime + MaxPcapTicks
+                ? Metadata.TimeStamp - UnixEpochFileTime
+                : Math.Clamp(DateTime.UtcNow.Ticks - DateTime.UnixEpoch.Ticks, 0, MaxPcapTicks);
+    }
 
     private sealed partial class CaptureSession : IDisposable {
 
         private readonly Lock _lifecycleLock = new();
         private readonly Lock _fileLock = new();
-        private readonly BlockingCollection<CapturedPacket> _packets = new(4096);
+        private readonly BlockingCollection<CapturedPacket> _packets = new(8192);
         private readonly Dictionary<uint, Session> _sessions = [];
         private readonly Dictionary<LinkLayers, BinaryWriter> _files = [];
         private readonly HashSet<(ulong Group, ushort Count)> _seen = [];
@@ -59,13 +68,13 @@ internal static unsafe partial class PktMon {
         public void Start() {
             lock (_lifecycleLock) {
                 ObjectDisposedException.ThrowIf(_stopping, this);
-                try {
-                    CheckResult(PacketMonitorInitialize(0x00010000, 0, out _handle), "PacketMonitorInitialize");
-                } catch (EntryPointNotFoundException) {
+                if (!TryInitializeRealtime()) {
+                    SentrySdk.AddBreadcrumb("Old", "PktMonApi");
                     _legacy = new LegacyCapture(this);
                     _legacy.Start();
                     return;
                 }
+                SentrySdk.AddBreadcrumb("New", "PktMonApi");
                 CheckResult(PacketMonitorCreateLiveSession(_handle, $"YaeAchievement-{Environment.ProcessId}", out _session),
                     "PacketMonitorCreateLiveSession");
                 AddNetworkInterfaces();
@@ -85,6 +94,19 @@ internal static unsafe partial class PktMon {
                 CheckResult(PacketMonitorCreateRealtimeStream(_handle, &config, out _stream), "PacketMonitorCreateRealtimeStream");
                 CheckResult(PacketMonitorAttachOutputToSession(_session, _stream), "PacketMonitorAttachOutputToSession");
                 CheckResult(PacketMonitorSetSessionActive(_session, 1), "PacketMonitorSetSessionActive");
+            }
+        }
+
+        private bool TryInitializeRealtime() {
+            try {
+                var result = PacketMonitorInitialize(0x00010000, 0, out var handle);
+                // E_NOTIMPL or HRESULT_FROM_WIN32(NOT_SUPPORTED, CALL_NOT_IMPLEMENTED, REVISION_MISMATCH).
+                if ((uint) result is 0x80004001 or 0x80070032 or 0x80070078 or 0x8007051A) return false;
+                CheckResult(result, "PacketMonitorInitialize");
+                _handle = handle;
+                return true;
+            } catch (EntryPointNotFoundException) {
+                return false;
             }
         }
 
@@ -108,7 +130,7 @@ internal static unsafe partial class PktMon {
                     if (list->Count == 0) {
                         throw new InvalidOperationException("PktMon did not find any network interfaces.");
                     }
-                    if ((nuint) list->Count > (capacity - (nuint) sizeof(nint)) / (nuint) sizeof(nint)) {
+                    if (list->Count > (capacity - (nuint) sizeof(nint)) / (nuint) sizeof(nint)) {
                         throw new InvalidDataException("PktMon returned an invalid data-source list.");
                     }
                     var sources = &list->FirstSource;
@@ -131,7 +153,7 @@ internal static unsafe partial class PktMon {
                 Port2 = source ? (ushort) 0 : port,
             };
             var name = $"UDP-{port}-{(source ? "source" : "destination")}";
-            name.AsSpan().CopyTo(new Span<char>(constraint.Name, 256));
+            name.AsSpan().CopyTo(new Span<char>(constraint.Name, MaxFilterNameLength));
             CheckResult(PacketMonitorAddCaptureConstraint(_session, &constraint), "PacketMonitorAddCaptureConstraint");
         }
 
@@ -151,18 +173,20 @@ internal static unsafe partial class PktMon {
                 throw new InvalidDataException("PktMon returned invalid packet offsets or lengths.");
             }
             var metadata = Unsafe.ReadUnaligned<StreamMetadata>((byte*) descriptor->Data + descriptor->MetadataOffset);
+            if (metadata.DropReason != 0 || descriptor->PacketLength == 0) return;
             QueuePacket(metadata, new ReadOnlySpan<byte>((byte*) descriptor->Data + descriptor->PacketOffset,
-                (int) descriptor->PacketLength));
+                (int) descriptor->PacketLength).ToArray());
         }
 
-        private void QueuePacket(StreamMetadata metadata, ReadOnlySpan<byte> data) {
-            if (_stopping || _failure != null || metadata.DropReason != 0 || data.IsEmpty) return;
-            if (!_packets.TryAdd(new CapturedPacket(metadata, data.ToArray()))) {
+        private void QueuePacket(StreamMetadata metadata, byte[] data) {
+            if (_stopping || _failure != null) return;
+            if (!_packets.TryAdd(new CapturedPacket(metadata, data))) {
                 throw new IOException("PktMon packet queue is full. Restart the capture.");
             }
         }
 
         public void Fail(Exception error) {
+            if (_stopping) return;
             Interlocked.CompareExchange(ref _failure, ExceptionDispatchInfo.Capture(error), null);
             _packets.CompleteAdding();
         }
@@ -245,9 +269,9 @@ internal static unsafe partial class PktMon {
                     writer.Write((uint) linkType);
                     Native.MoveFileEx(path, null, MOVE_FILE_FLAGS.MOVEFILE_DELAY_UNTIL_REBOOT);
                 }
-                var timestamp = DateTime.FromFileTimeUtc(packet.Metadata.TimeStamp).Ticks - DateTime.UnixEpoch.Ticks;
+                var timestamp = packet.UnixTimeTicks;
                 writer.Write((uint) (timestamp / TimeSpan.TicksPerSecond));
-                writer.Write((uint) ((timestamp % TimeSpan.TicksPerSecond) / 10));
+                writer.Write((uint) (timestamp % TimeSpan.TicksPerSecond / TimeSpan.TicksPerMicrosecond));
                 writer.Write((uint) packet.Data.Length);
                 writer.Write((uint) packet.Data.Length);
                 writer.Write(packet.Data);
@@ -316,8 +340,10 @@ internal static unsafe partial class PktMon {
     private static void OnStreamEvent(nint context, StreamEventInfo* info, uint kind) {
         var capture = (CaptureSession) GCHandle.FromIntPtr(context).Target!;
         try {
-            if (kind == 2) { // PacketMonitorStreamEventFatalError
-                capture.Fail(new Win32Exception(info == null ? 1359 : (int) info->Reason));
+            if (kind is 1 or 2) { // PacketMonitorStreamEventStopped or PacketMonitorStreamEventFatalError
+                capture.Fail(info != null && info->Reason != 0
+                    ? new Win32Exception((int) info->Reason)
+                    : new EndOfStreamException("The PktMon real-time stream stopped unexpectedly."));
             }
         } catch (Exception ex) {
             capture.Fail(ex);
