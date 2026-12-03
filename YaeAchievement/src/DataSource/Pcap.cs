@@ -31,12 +31,16 @@ internal static class Pcap {
     }
 
     private static IEnumerable<ICaptureDevice> GetCaptureDevices() {
-        var devices = NetworkInterface
+        var deviceIds = NetworkInterface
             .GetAllNetworkInterfaces()
             .Where(f => f.OperationalStatus == OperationalStatus.Up &&
-                        f.NetworkInterfaceType != NetworkInterfaceType.Loopback);
-        foreach (var device in devices) {
-            yield return LibPcapLiveDeviceList.Instance[$"\\Device\\NPF_{device.Id}"];
+                        f.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+            .Select(f => $"\\Device\\NPF_{f.Id}")
+            .ToHashSet();
+        foreach (var device in LibPcapLiveDeviceList.Instance) {
+            if (deviceIds.Contains(device.Name)) {
+                yield return device;
+            }
         }
     }
     
