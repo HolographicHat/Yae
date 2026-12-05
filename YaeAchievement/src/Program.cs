@@ -1,6 +1,5 @@
 ﻿using System.CommandLine;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text;
 using Spectre.Console;
 using YaeAchievement.Parsers;
@@ -46,13 +45,7 @@ internal static class Program {
             var exportTarget = parseResult.GetValue(exportTargetOption);
             var captureMethod = parseResult.GetValue(captureMethodOption);
             if (captureMethod == CaptureMethod.None) {
-                if (NativeLibrary.TryLoad("wpcap.dll", out _)) {
-                    captureMethod = CaptureMethod.Pcap;
-                } else if (NativeLibrary.TryLoad("PktMonApi.dll", out _)) {
-                    captureMethod = CaptureMethod.PktMon;
-                } else {
-                    captureMethod = CaptureMethod.NativeLibrary;
-                }
+                captureMethod = CaptureMethod.NativeLibrary;
             }
             await YaeMain(gamePath ?? "auto", exportTarget, captureMethod);
         });
