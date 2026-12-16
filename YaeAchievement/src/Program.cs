@@ -102,7 +102,6 @@ internal static class Program {
                 return;
             }
         }
-        GlobalVars.AchievementInfo.NativeConfig.DispatchKeySeeds[0x45D023F15E78EFD0] = false;
         StartAndWaitResult(captureMethod, AppConfig.GamePath);
         SpinWait.SpinUntil(() => false);
     }

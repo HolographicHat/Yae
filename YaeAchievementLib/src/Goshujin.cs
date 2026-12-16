@@ -17,6 +17,8 @@ internal static unsafe class GameMethod {
 
     public static delegate*unmanaged<byte*, int, int> ToInt32 { get; set; }
 
+    public static delegate*unmanaged<byte*, int, ushort> ToUInt16 { get; set; }
+
     public static void** TcpStatePtr { get; set; }
 
     public static void** SharedInfoPtr { get; set; }
@@ -98,7 +100,8 @@ internal static class Goshujin {
         GameMethod.FindGameObject = (delegate*unmanaged<nint, nint>) Native.RVAToVA(_pipeReader.ReadUInt32());
         GameMethod.EventSystemUpdate = (delegate*unmanaged<nint, void>) Native.RVAToVA(_pipeReader.ReadUInt32());
         GameMethod.SimulatePointerClick = (delegate*unmanaged<nint, nint, bool>) Native.RVAToVA(_pipeReader.ReadUInt32());
-        GameMethod.ToInt32 = (delegate*unmanaged<byte*, int, int>) Native.RVAToVA(_pipeReader.ReadUInt32());
+        GameMethod.ToInt32 = (delegate*unmanaged<byte*, int, int>) Native.RVAToVA(0);
+        GameMethod.ToUInt16 = (delegate*unmanaged<byte*, int, ushort>) Native.RVAToVA(_pipeReader.ReadUInt32());
         GameMethod.TcpStatePtr = (void**) Native.RVAToVA(_pipeReader.ReadUInt32());
         GameMethod.SharedInfoPtr = (void**) Native.RVAToVA(_pipeReader.ReadUInt32());
         GameMethod.Decompress = (delegate*unmanaged<void*, void*, void*, int, void*, uint, bool>) Native.RVAToVA(_pipeReader.ReadUInt32());

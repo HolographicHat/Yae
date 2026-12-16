@@ -25,7 +25,12 @@ internal static unsafe class Application {
         Native.WaitMainWindow();
         Log.ResetConsole();
         //
-        MinHook.Attach(ToInt32, &OnToInt32, out _toInt32);
+        if ((nint) ToInt32 != Native.ModuleBase) {
+            MinHook.Attach(ToInt32, &OnToInt32, out _toInt32);
+        }
+        if ((nint) ToUInt16 != Native.ModuleBase) {
+            MinHook.Attach(ToUInt16, &OnToUInt16, out _toUInt16);
+        }
         MinHook.Attach(UpdateNormalProp, &OnUpdateNormalProp, out _updateNormalProp);
         if ((nint) EventSystemUpdate != Native.ModuleBase) {
             MinHook.Attach(EventSystemUpdate, &OnEventSystemUpdate, out _eventSystemUpdate);
@@ -52,6 +57,24 @@ internal static unsafe class Application {
         if (startIndex != 6 || arr.Length < 12 || arr.Read<ushort>(0) != 0x6745) {
             return ret;
         }
+        OnPacketData(arr);
+        return ret;
+    }
+
+    private static delegate*unmanaged<byte*, int, ushort> _toUInt16;
+
+    [UnmanagedCallersOnly] // ToUInt16(Il2CppArray*, int)
+    private static ushort OnToUInt16(byte* val, int startIndex) {
+        var ret = _toUInt16(val, startIndex);
+        var arr = new ReadOnlySpan<byte>(val + 0x20, *(int*) (val + 0x18));
+        if (ret != 0xAB89 || arr.Length < 12 || arr.Read<ushort>(0) != 0x6745) {
+            return ret;
+        }
+        OnPacketData(arr);
+        return ret;
+    }
+
+    private static void OnPacketData(ReadOnlySpan<byte> arr) {
         var cmdId = BinaryPrimitives.ReverseEndianness(arr.Read<ushort>(2));
         if (RequiredPackets.Contains(cmdId) && TryGetData(arr, out var data, out var allocated)) {
             try {
@@ -62,7 +85,7 @@ internal static unsafe class Application {
                 }
             }
         }
-        return ret;
+        return;
         static bool TryGetData(ReadOnlySpan<byte> raw, out ReadOnlySpan<byte> data, out bool allocated) {
             var headerLen = BinaryPrimitives.ReverseEndianness(raw.Read<ushort>(4));
             var rawDataLen = BinaryPrimitives.ReverseEndianness(raw.Read<int>(6));
